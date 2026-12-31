@@ -193,18 +193,79 @@ function songView({ settings, parts, width, song }) {
     </div>`;
 }
 
-function soundView({ settings, devices, running, calibrating }) {
+/** An ASIO device's id starts like this; its driver serves the input and the output together. */
+export const isAsio = (id) => String(id || '').startsWith('asio:');
+
+/** Steinberg asks for its mark wherever ASIO is chosen. */
+const asioMark = `<p class="rig-note rig-asio-mark"><img src="img/asio-compatible.svg" width="65" height="60" alt="ASIO compatible">
+  <span>ASIO is a registered trademark of Steinberg Media Technologies GmbH.</span></p>`;
+
+/** The driver behind the chosen devices, and which kind of driver suits which system (Windows). */
+function driverNotes(d, devices) {
+    if (!devices.exclusive) return '';
+    const found = [
+        devices.inputs.find((x) => x.id === d.input),
+        devices.outputs.find((x) => x.id === (d.output || devices.default_output)),
+    ];
+    const lines = found.map((x, i) => x?.provider && `${i ? 'Output' : 'Input'} driver: ${x.provider} ${x.version}`).filter(Boolean);
+    const same = lines.length === 2 && lines[0].slice('Input'.length) === lines[1].slice('Output'.length);
+    const text = same ? [`Driver: ${found[0].provider} ${found[0].version}`] : lines;
+    const advice = devices.asio
+        ? 'Microsoft drivers may perform better with WASAPI, and vendor drivers may perform better with ASIO.'
+        : 'Microsoft drivers may perform better with WASAPI.';
+    return `${text.map((t) => `<p class="rig-note">${esc(t)}</p>`).join('')}<p class="rig-note">${advice}</p>`;
+}
+
+const ms = (n) => `${n.toFixed(n < 100 ? 1 : 0)} ms`;
+
+/** What the check measured, in words. */
+function latencyWords({ ms: middle, least_ms: least, most_ms: most, delivered }) {
+    if (delivered < 0.97) return ['The output is skipping', 'Choose a larger buffer, or another driver.'];
+    const verdict = middle <= 25 ? 'Good to play through.' : middle <= 40 ? 'You may notice the delay.' : 'Too slow to play through.';
+    const varied = most - least > 5 ? ` The times varied from ${ms(least)} to ${ms(most)}.` : '';
+    return [`Round trip ${ms(middle)}`, verdict + varied];
+}
+
+/** The latency check's own screen. The rig is silent for as long as it is up. */
+function latencyView({ step, report, error }) {
+    const button = (data, label, extra = 'btn-theme-outline') => `<button type="button" class="btn btn-sm ${extra}" data-latency="${data}" data-f="latency.${data}">${label}</button>`;
+    let body;
+    if (step === 'listening') body = '<p class="rig-note" role="status">Listening</p>';
+    else {
+        const [title, detail] = report ? latencyWords(report) : ['', ''];
+        body = `${report ? `<p class="rig-latency" role="status">${esc(title)}</p><p class="rig-note">${esc(detail)}</p>` : ''}
+          ${error ? `<p class="rig-note rig-error" role="alert">${esc(error)}</p>` : ''}
+          ${report ? '' : `<ol class="rig-note"><li>Turn your speakers and headphones down.</li><li>Unplug your guitar.</li>
+            <li>Connect a cable from your interface's output to the input your guitar uses.</li></ol>`}
+          <p class="rig-note">NAM Rig stays silent until you press Done. Unplug the cable and plug your guitar back in first.</p>
+          <div class="rig-actions">${button('run', report || error ? 'Check again' : 'Start', report ? 'btn-theme-outline' : 'btn-theme-primary')}${button('done', 'Done', report ? 'btn-theme-primary' : 'btn-theme-outline')}</div>`;
+    }
+    return `<div class="rig-list rig-sound"><h3>Latency check</h3>${body}</div>`;
+}
+
+function soundView({ settings, devices, running, calibrating, latency }) {
+    if (latency) return latencyView(latency);
     const d = settings.device;
-    const buffers = devices.buffers || [64, 128, 256];
+    const asio = isAsio(d.input) || isAsio(d.output);
+    const buffers = (asio ? devices.asio_buffers : devices.buffers) || [64, 128, 256];
     // A size from another system shows as the next one up, which is what the driver gives
     const shown = buffers.find((n) => n >= d.buffer) || buffers.at(-1);
     const field = (label, control) => `<label class="rig-field"><span>${label}</span>${control}</label>`;
     const select = (key, options) => `<select class="form-select" data-device="${key}" data-f="device.${key}">${options}</select>`;
+    const ofKind = (list) => list.filter((x) => isAsio(x.id) === asio);
+    const hasAsio = asio || devices.inputs.some((x) => isAsio(x.id));
+    const system = hasAsio ? field('Audio system', `<select class="form-select" data-system data-f="system">${option('', 'WASAPI', asio ? 'asio' : '')}${option('asio', 'ASIO®', asio ? 'asio' : '')}</select>`) : '';
+    const ends = asio
+        ? field('Driver', select('asio', `<option value="">Choose your interface</option>${ofKind(devices.inputs).map((x) => option(x.id, x.name, d.input)).join('')}`))
+        : `${field('Input', select('input', `<option value="">Choose your guitar's input</option>${ofKind(devices.inputs).map((x) => option(x.id, x.name, d.input)).join('')}`))}
+      ${field('Output', select('output', `<option value="">System default</option>${ofKind(devices.outputs).map((x) => option(x.id, x.name, d.output)).join('')}`))}`;
     return `<div class="rig-list rig-sound">
-      ${field('Input', select('input', `<option value="">Choose your guitar's input</option>${devices.inputs.map((x) => option(x.id, x.name, d.input)).join('')}`))}
-      ${field('Output', select('output', `<option value="">System default</option>${devices.outputs.map((x) => option(x.id, x.name, d.output)).join('')}`))}
+      ${system}
+      ${ends}
+      ${asio ? '' : driverNotes(d, devices)}
       ${devices.exclusive ? '' : field('Background audio output', `<select class="form-select" data-background data-f="background">${[['', 'Same as NAM Rig'], ['default', 'System default'], ...devices.outputs.map((x) => [x.id, x.name])].map(([id, label]) => option(id, label, settings.background)).join('')}</select>`)}
       ${field('Buffer', select('buffer', buffers.map((n) => option(n, `${n} samples`, shown)).join('')))}
+      <div><button type="button" class="btn btn-sm btn-theme-outline" data-latency="open" data-f="latency.open" ${running && !calibrating ? '' : 'disabled'}>Check latency</button></div>
       <div class="rig-field"><span aria-hidden="true">Input gain (dB)</span>
         <div class="rig-stepper">
           <button type="button" class="btn btn-theme-outline" data-gain-step="-1" data-f="gainless" aria-label="Lower input gain"><i class="bi-dash-lg" aria-hidden="true"></i></button>
@@ -213,6 +274,7 @@ function soundView({ settings, devices, running, calibrating }) {
         </div></div>
       <p class="rig-note">${calibrating ? 'Strum as hard as you ever play. The output is off for 10 seconds.' : 'Sets the input gain from how hard you strum.'}</p>
       <div><button type="button" class="btn btn-sm btn-theme-outline" data-calibrate data-f="calibrate" ${running && !calibrating ? '' : 'disabled'}>${calibrating ? 'Listening' : 'Calibrate'}</button></div>
+      ${devices.asio ? asioMark : ''}
     </div>`;
 }
 
@@ -223,7 +285,7 @@ const level = (key, label, db, min, max) => `<label class="rig-volume">${label}<
 /** Whether the app's other sound shares the guitar's output: only then is there a balance to set. */
 const together = ({ background: to, device }, devices) => {
     // Where the rig takes its output over, the app's sound is mixed in when that output is the one it plays on
-    if (devices.exclusive) return !device.output || device.output === devices.default_output;
+    if (devices.exclusive) return !device.output || isAsio(device.output) || device.output === devices.default_output;
     return !to || to === device.output || (to === 'default' && !device.output);
 };
 

@@ -1,21 +1,19 @@
-//! cpal: PipeWire on Linux, the system's default host elsewhere.
+//! cpal: PipeWire on Linux, the system's default host elsewhere, and ASIO on Windows (live/asio.rs).
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{BufferSize, StreamConfig};
+use cpal::{BufferSize, FromSample, SampleFormat, SizedSample, StreamConfig};
 
-use super::{Capture, Control, Device, Options, Playback};
-use crate::engine::SAMPLE_RATE;
-
-pub(super) type Streams = (cpal::Stream, cpal::Stream);
+use super::{Capture, Control, Device, Options, Playback, Streams};
+use crate::engine::{MAX_BLOCK, SAMPLE_RATE};
 
 pub(super) fn devices() -> Result<(Vec<Device>, Vec<Device>), String> {
     let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
     for d in host()?.devices().map_err(|e| e.to_string())? {
         let id = d.id().map(|i| i.to_string()).unwrap_or_default();
-        let entry = || Device { id: id.clone(), name: label(&d) };
+        let entry = || Device { id: id.clone(), name: label(&d), provider: String::new(), version: String::new() };
         // A speaker's monitor would feed the rig to itself, and the default devices are offered as "default" by the page
         let monitor = id.contains("alsa_output") || id.ends_with("sink_default");
         if d.supports_input() && !monitor {
@@ -28,15 +26,14 @@ pub(super) fn devices() -> Result<(Vec<Device>, Vec<Device>), String> {
     Ok((inputs, outputs))
 }
 
-pub(super) fn default_output() -> String {
-    String::new()
-}
-
 fn host() -> Result<cpal::Host, String> {
     #[cfg(target_os = "linux")]
     if let Ok(host) = cpal::host_from_id(cpal::HostId::PipeWire) {
         return Ok(host);
     }
+    #[cfg(windows)]
+    return cpal::host_from_id(cpal::HostId::Asio).map_err(|e| e.to_string());
+    #[cfg(not(windows))]
     Ok(cpal::default_host())
 }
 
@@ -58,45 +55,107 @@ fn find(host: &cpal::Host, want: &str, input: bool) -> Result<cpal::Device, Stri
 }
 
 pub(super) fn start(
-    mut capture: Capture,
-    mut playback: Playback,
+    capture: Capture,
+    playback: Playback,
     options: &Options,
 ) -> Result<(Streams, String, String), String> {
     let host = host()?;
     let input = find(&host, &options.input, true)?;
-    let output = find(&host, &options.output, false)?;
-    let channels = usize::from(input.default_input_config().map_err(|e| e.to_string())?.channels());
+    // An ASIO driver is loaded once: the output is the device already found, not a second look for it
+    let output = if cfg!(windows) { input.clone() } else { find(&host, &options.output, false)? };
+    let recorded = input.default_input_config().map_err(|e| format!("input: {e}"))?;
+    let channels = usize::from(recorded.channels());
     if options.channel >= channels {
         return Err(format!("{} has {channels} channel(s)", label(&input)));
     }
-    let config = |channels| StreamConfig { channels, sample_rate: SAMPLE_RATE, buffer_size: BufferSize::Fixed(options.buffer) };
+    let played = output.default_output_config().map_err(|e| format!("output: {e}"))?;
+    #[allow(unused_mut)]
+    let mut buffer = options.buffer;
+    // An ASIO driver takes its own range of sizes and its own sample types
+    #[cfg(windows)]
+    if let cpal::SupportedBufferSize::Range { min, max } = *played.buffer_size() {
+        buffer = buffer.clamp(min, max);
+    }
+    let format = |own: SampleFormat| if cfg!(windows) { own } else { SampleFormat::F32 };
+    let config = |channels| StreamConfig { channels, sample_rate: SAMPLE_RATE, buffer_size: BufferSize::Fixed(buffer) };
     let control = capture.control.clone();
 
-    let channel = options.channel;
-    let recording = input
-        .build_input_stream(
-            config(channels as u16),
-            move |data: &[f32], _: &_| {
-                for frame in data.chunks(channels) {
-                    capture.push(frame[channel]);
-                }
-            },
-            counting(control.clone()),
-            None,
-        )
-        .map_err(|e| format!("input: {e}"))?;
+    let recording = {
+        let (device, config, channel) = (&input, config(channels as u16), options.channel);
+        let errors = counting(control.clone());
+        match format(recorded.sample_format()) {
+            SampleFormat::F32 => record::<f32>(device, config, channel, capture, errors),
+            SampleFormat::I32 => record::<i32>(device, config, channel, capture, errors),
+            SampleFormat::I24 => record::<cpal::I24>(device, config, channel, capture, errors),
+            SampleFormat::I16 => record::<i16>(device, config, channel, capture, errors),
+            SampleFormat::F64 => record::<f64>(device, config, channel, capture, errors),
+            other => return Err(format!("input: {other} samples are not supported")),
+        }
+    }
+    .map_err(|e| format!("input: {e}"))?;
 
-    let playing = output
-        .build_output_stream(config(2), move |data: &mut [f32], _: &_| playback.fill(data), counting(control), None)
-        .map_err(|e| format!("output: {e}"))?;
+    let playing = {
+        let (device, config) = (&output, config(2));
+        let errors = counting(control);
+        match format(played.sample_format()) {
+            SampleFormat::F32 => play::<f32>(device, config, playback, errors),
+            SampleFormat::I32 => play::<i32>(device, config, playback, errors),
+            SampleFormat::I24 => play::<cpal::I24>(device, config, playback, errors),
+            SampleFormat::I16 => play::<i16>(device, config, playback, errors),
+            SampleFormat::F64 => play::<f64>(device, config, playback, errors),
+            other => return Err(format!("output: {other} samples are not supported")),
+        }
+    }
+    .map_err(|e| format!("output: {e}"))?;
 
     recording.play().map_err(|e| format!("input: {e}"))?;
     playing.play().map_err(|e| format!("output: {e}"))?;
-    Ok(((recording, playing), label(&input), label(&output)))
+    Ok((Box::new((recording, playing)), label(&input), label(&output)))
+}
+
+fn record<T: SizedSample>(
+    device: &cpal::Device,
+    config: StreamConfig,
+    channel: usize,
+    mut capture: Capture,
+    errors: impl FnMut(cpal::Error) + Send + 'static,
+) -> Result<cpal::Stream, cpal::Error>
+where
+    f32: FromSample<T>,
+{
+    let channels = usize::from(config.channels);
+    let data = move |data: &[T], _: &cpal::InputCallbackInfo| {
+        for frame in data.chunks(channels) {
+            capture.push(f32::from_sample_(frame[channel]));
+        }
+    };
+    device.build_input_stream(config, data, errors, None)
+}
+
+fn play<T: SizedSample + FromSample<f32>>(
+    device: &cpal::Device,
+    config: StreamConfig,
+    mut playback: Playback,
+    errors: impl FnMut(cpal::Error) + Send + 'static,
+) -> Result<cpal::Stream, cpal::Error> {
+    let mut stereo = vec![0.0f32; 2 * MAX_BLOCK].into_boxed_slice();
+    let data = move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
+        for out in data.chunks_mut(stereo.len()) {
+            let part = &mut stereo[..out.len()];
+            playback.fill(part);
+            for (out, &s) in out.iter_mut().zip(part.iter()) {
+                *out = T::from_sample_(s);
+            }
+        }
+    };
+    device.build_output_stream(config, data, errors, None)
 }
 
 fn counting(control: Arc<Control>) -> impl FnMut(cpal::Error) {
-    move |_| {
+    move |e| {
         control.errors.fetch_add(1, Relaxed);
+        if matches!(e.kind(), cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated) {
+            control.lost.store(true, Relaxed);
+        }
     }
 }

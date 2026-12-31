@@ -46,6 +46,15 @@ F-Droid's recipe deletes `build/tauri/plugins` before building (its source scan 
 - Before pushing a change that adds a local plugin crate or path dependency, copy `build/` to a scratch directory, delete `build/tauri/plugins` there, run `node build/cargo-toml.mjs fdroid android` and then `cargo metadata --format-version 1 --manifest-path build/tauri/src-tauri/Cargo.toml --filter-platform armv7-linux-androideabi > /dev/null`. It must resolve. `cargo-toml.mjs` rewrites the file it sits next to, so never run it in the real tree.
 - F-Droid builds a tagged commit, so the fix reaches it only with a new release; the recipe's `commit:` for the failing version must point at a commit that has the fix (or the version must be re-cut).
 
+## ASIO (Windows)
+
+Every Windows build has ASIO beside WASAPI in NAM Rig: `build-tauri.mjs` passes `--features asio` (`rig/asio`, cpal's `asio`). `--no-asio` leaves it out, giving an MPL-only build; keep that path working.
+
+- **License:** the SDK is used under GPLv3, so a build with it is distributed under GPLv3 (`LICENSING-WINDOWS.md`). Everything linked into or shipped with the Windows build must stay GPL-compatible. The installer and MSIX carry the GPL text and the notice.
+- **SDK:** `build/asio-sdk.mjs` downloads one pinned version into `build/tauri/target/asio-sdk` and checks its SHA-256. Never commit it. It needs libclang (LLVM; `LIBCLANG_PATH` if elsewhere).
+- **A plain `cargo` or `tauri dev` run has no ASIO.** For one, set `CPAL_ASIO_DIR`, `CL` and `BINDGEN_EXTRA_CLANG_ARGS` as `asioEnv` returns them and pass `--features asio`.
+- **Trademark:** wherever "ASIO" is shown (app, README, website, store text), Steinberg's usage guidelines (in the SDK) ask for the ASIO Compatible logo (`src/img/asio-compatible.svg`) beside it and the line "ASIO is a registered trademark of Steinberg Media Technologies GmbH."
+
 ## Flatpak build
 
 The Linux build (`node build/build-tauri.mjs linux`, and CI) compiles the app inside the GNOME SDK from `build/tauri/flatpak/manifest.yml`. The build step has network access (`--share=network`), and npm and Cargo download the versions in `package-lock.json` and `src-tauri/Cargo.lock`. The same build also writes the app's `/app` files (`bin`, `share`, and on x86_64 `lib`) as `dist/MajesticTab-<arch>.tar.gz`, a release asset for packagers that download a prebuilt app; it needs the manifest's GNOME runtime.

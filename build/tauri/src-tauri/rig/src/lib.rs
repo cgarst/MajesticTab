@@ -6,6 +6,7 @@ pub mod backing;
 pub mod calibration;
 pub mod engine;
 pub mod fx;
+pub mod latency;
 pub mod live;
 pub mod preset;
 #[cfg(target_os = "linux")]

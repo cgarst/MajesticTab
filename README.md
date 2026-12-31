@@ -135,9 +135,12 @@ To run the desktop app in development mode, install [Node.js, Rust, and the Taur
 - [Mediabunny](https://github.com/Vanilagy/mediabunny) by Vanilagy (Mozilla Public License 2.0, used unmodified) for putting the video and sound of a Cast to TV picture into one MP4 file
 - [SoundTouchJS](https://github.com/cutterbl/SoundTouchJS) (`@soundtouchjs/audio-worklet`, MPL-2.0, used unmodified) for slow-down practice that keeps the pitch of a local audio file
 - [Demucs](https://github.com/facebookresearch/demucs) by Meta (MIT License): its htdemucs_6s model splits a recording into stems in the Windows, Apple silicon Mac, Linux, Android and iOS apps, and the spectrogram code of the splitter is ported from it. The model runs on [ONNX Runtime](https://github.com/microsoft/onnxruntime) by Microsoft (MIT License).
+- [ASIO SDK](https://github.com/RustAudio/cpal) by Steinberg Media Technologies GmbH (GNU General Public License, version 3), used through cpal (Apache License 2.0) in NAM Rig on Windows
+
+<p><img src="src/img/asio-compatible.svg" width="80" alt="ASIO compatible"><br>ASIO is a registered trademark of Steinberg Media Technologies GmbH.</p>
 
 ## License
 
-MajesticTab is licensed under the [Mozilla Public License 2.0](LICENSE).
+MajesticTab is licensed under the [Mozilla Public License 2.0](LICENSE). Windows builds with ASIO are distributed under the GPLv3; see [Licensing of Windows builds](LICENSING-WINDOWS.md).
 
 The Linux AppImage also carries libraries from Ubuntu, among them FFmpeg and x264, which are under the GPL. Each release that has an AppImage has their source beside it, in the file whose name ends in `third-party-sources.tar`.

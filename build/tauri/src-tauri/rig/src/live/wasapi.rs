@@ -7,7 +7,7 @@ use std::sync::mpsc;
 use std::thread::JoinHandle;
 
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, PROPERTYKEY, WAIT_OBJECT_0};
 use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::KernelStreaming::{KSDATAFORMAT_SUBTYPE_PCM, WAVE_FORMAT_EXTENSIBLE};
 use windows::Win32::Media::Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
@@ -15,15 +15,14 @@ use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, STGM_READ,
 };
 use windows::Win32::System::Threading::{AvSetMmThreadCharacteristicsW, CreateEventW, SetEvent, WaitForSingleObject};
-use windows::core::{HSTRING, w};
+use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+use windows::core::{GUID, HSTRING, w};
 
-use super::{Capture, Control, Device, Options, Playback};
+use super::{Capture, Control, Device, Options, Playback, Streams};
 use crate::engine::{MAX_BLOCK, SAMPLE_RATE};
 
-pub(super) type Streams = (Stream, Stream);
-
 /// A device's thread, stopped and waited for when dropped, so the device is free again afterwards.
-pub(super) struct Stream {
+struct Stream {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -61,6 +60,54 @@ fn label(device: &IMMDevice) -> String {
     name().map(|v| v.to_string()).unwrap_or_default()
 }
 
+/// The provider and version of the driver package behind an endpoint, or empty strings.
+fn driver(device: &IMMDevice) -> (String, String) {
+    // Names the package as "file.inf:hash:section:version:hardware id"
+    let key = PROPERTYKEY { fmtid: GUID::from_u128(0x83da6326_97a6_4088_9453_a1923f573b29), pid: 3 };
+    let package = || unsafe { device.OpenPropertyStore(STGM_READ)?.GetValue(&key) };
+    let package = package().map(|v| v.to_string()).unwrap_or_default();
+    let mut parts = package.split(':');
+    let inf = parts.next().unwrap_or_default();
+    let version = parts.nth(2).unwrap_or_default().to_string();
+    if inf.is_empty() {
+        return (String::new(), String::new());
+    }
+    // Windows' own packages keep their names; installed ones are renamed oem<n>.inf
+    if !inf.to_ascii_lowercase().starts_with("oem") {
+        return ("Microsoft".into(), version);
+    }
+    (provider(inf).unwrap_or_default(), version)
+}
+
+/// Who provides the installed package `inf`, from the sound devices that use it.
+fn provider(inf: &str) -> Option<String> {
+    let class = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e96c-e325-11ce-bfc1-08002be10318}";
+    let text = |key: &str, name: &str| -> Option<String> {
+        let mut buffer = [0u16; 260];
+        let mut size = std::mem::size_of_val(&buffer) as u32;
+        unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                &HSTRING::from(key),
+                &HSTRING::from(name),
+                RRF_RT_REG_SZ,
+                None,
+                Some(buffer.as_mut_ptr().cast()),
+                Some(&mut size),
+            )
+        }
+        .ok()
+        .ok()?;
+        let end = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+        Some(String::from_utf16_lossy(&buffer[..end]))
+    };
+    // The class's devices are numbered from 0000, with gaps where one was removed
+    (0..200).map(|i| format!(r"{class}\{i:04}")).find_map(|key| {
+        text(&key, "InfPath").filter(|found| found.eq_ignore_ascii_case(inf))?;
+        text(&key, "ProviderName")
+    })
+}
+
 fn all(flow: EDataFlow) -> Result<Vec<IMMDevice>, String> {
     let found = enumerator()?;
     let list = || unsafe {
@@ -72,7 +119,13 @@ fn all(flow: EDataFlow) -> Result<Vec<IMMDevice>, String> {
 
 pub(super) fn devices() -> Result<(Vec<Device>, Vec<Device>), String> {
     let entries = |flow| -> Result<Vec<Device>, String> {
-        Ok(all(flow)?.iter().map(|d| Device { id: id(d), name: label(d) }).collect())
+        Ok(all(flow)?
+            .iter()
+            .map(|d| {
+                let (provider, version) = driver(d);
+                Device { id: id(d), name: label(d), provider, version }
+            })
+            .collect())
     };
     Ok((entries(eCapture)?, entries(eRender)?))
 }
@@ -391,5 +444,5 @@ pub(super) fn start(capture: Capture, playback: Playback, options: &Options) -> 
         playing(open, playback, arrived)
     })
     .map_err(|e| format!("output: {e}"))?;
-    Ok(((input, output), input_name, output_name))
+    Ok((Box::new((input, output)), input_name, output_name))
 }

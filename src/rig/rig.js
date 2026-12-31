@@ -19,7 +19,7 @@ import { showToast } from '../utils/toast.js';
 import { addRig, chooseRig, isEdited, readRigs, removeRig, renameRig, revertRig, saveRig, storedRig } from './rigs.js';
 import { PEDALS, PRESET_KNOBS } from './pedals.js';
 import { getTabAdaptPref } from '../utils/tabAdapter.js';
-import { rigHtml, shown, turn, volumeText } from './rigView.js';
+import { isAsio, rigHtml, shown, turn, volumeText } from './rigView.js';
 
 const STORE = 'majestictab_rig';
 // The dock's Full band | Backing | Guitars buttons, by part
@@ -81,6 +81,7 @@ let devices = { inputs: [], outputs: [] };
 let semitones = 0;
 let message = '';
 let calibrating = false;
+let latency = null; // the latency check while it is up: { step: 'ready' | 'listening', report, error }
 // The engine takes about this long to bring the next amp in, so a change is asked for early
 const LEAD_MS = 120;
 let tone = null; // { score, track, map, timeline } for the open tab
@@ -379,6 +380,7 @@ function changed() {
 
 async function stop() {
     clearTimeout(applyTimer);
+    latency = null;
     await invoke('rig_stop');
     setAudioBridge(null);
     running = false;
@@ -646,7 +648,7 @@ function render() {
     const width = Math.max(280, drawnWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
     const scroll = body.scrollTop;
     body.innerHTML = rigHtml({
-        view, running, message, menu, picking, open: openPedal, settings, devices, calibrating, width,
+        view, running, message, menu, picking, open: openPedal, settings, devices, calibrating, latency, width,
         coarse: matchMedia('(pointer: coarse)').matches,
         song: songState(), soloName: $('dockSoloBtn')?.textContent.trim() || 'Guitars',
         partsDefault: isDefaultWhileOn(), edited: isEdited(rigNow()),
@@ -698,6 +700,42 @@ async function calibrate() {
     render();
 }
 
+/** The latency check: the rig goes silent before the cable is asked for, and stays so until Done. */
+async function latencyStep(step) {
+    if (step === 'open') {
+        await invoke('rig_hold', { on: true });
+        latency = { step: 'ready' };
+    } else if (step === 'done') {
+        latency = null;
+        await invoke('rig_hold', { on: false });
+    } else if (latency) {
+        const mine = latency = { step: 'listening' };
+        render();
+        try {
+            const report = await invoke('rig_latency');
+            if (latency === mine) latency = { step: 'ready', report };
+        } catch (error) {
+            if (latency === mine) latency = { step: 'ready', error: String(error) };
+        }
+    }
+    render();
+}
+
+/** Leaving the check any way but Done may leave the cable in, so the rig goes off rather than feed itself. */
+function leaveLatency() {
+    if (latency) stop().catch(() => {});
+}
+
+/** Each audio system keeps its own choice of devices. */
+function chooseSystem(system) {
+    const { input, output } = settings.device;
+    const was = isAsio(input) || isAsio(output) ? 'asio' : 'wasapi';
+    const kept = { ...settings.device.kept, [was]: { input, output } };
+    const only = devices.inputs.filter((x) => isAsio(x.id));
+    const first = system === 'asio' && only.length === 1 ? { input: only[0].id, output: only[0].id } : { input: '', output: '' };
+    settings.device = { ...settings.device, ...(kept[system || 'wasapi'] || first), kept };
+}
+
 /** Closes the Add pedal menu, letting it fade out first. */
 function closeMenu() {
     if (!menu) return;
@@ -717,6 +755,7 @@ function onClick(e) {
     // Doing anything else drops the choice of an imported preset
     if (picking && !('take' in d)) { picking = null; render(); }
     if ('power' in d) { if (running) stop(); else start(); }
+    else if (d.latency) latencyStep(d.latency).catch(failed('The latency check did not run'))
     else if ('rigKeep' in d) saveEdits();
     else if ('partReset' in d) {
         Object.assign(settings, WHILE_ON);
@@ -735,7 +774,7 @@ function onClick(e) {
     else if ('takeCancel' in d) render();
     else if ('rigExport' in d) exportRig().catch(failed('Not exported'));
     else if ('presetExport' in d) exportRig(settings.active).catch(failed('Not exported'));
-    else if (d.view) { view = d.view; menu = false; followed = null; render(); }
+    else if (d.view) { leaveLatency(); view = d.view; menu = false; followed = null; render(); }
     else if (d.select !== undefined) select(Number(d.select));
     else if ('rigNew' in d) { addRig(settings, 'New rig', defaults().presets); rigChanged(true); }
     else if ('rigCopy' in d) { addRig(settings, `${settings.rigs[settings.rig].name} copy`, settings.presets); rigChanged(true); }
@@ -915,6 +954,12 @@ function onChange(e) {
     }
     if ('auto' in d) settings.auto = el.checked;
     else if ('background' in d) settings.background = el.value;
+    else if ('system' in d) {
+        chooseSystem(el.value);
+        // No device yet on that system: nothing to move the rig to
+        if (running && !settings.device.input) stop().catch(() => {});
+    }
+    else if (d.device === 'asio') settings.device = { ...settings.device, input: el.value, output: el.value };
     else if ('partOn' in d) settings.part = el.value;
     else if (d.device) settings.device = { ...settings.device, [d.device]: d.device === 'buffer' ? Number(el.value) : el.value };
     else if ('gain' in d) settings.calibration = { input_db: clampGain(Number(el.value) || 0) };
@@ -951,6 +996,7 @@ export function closeRigModal() {
     if (!modal || modal.style.display === 'none') return;
     menu = false;
     picking = null;
+    leaveLatency();
     modal.style.display = 'none';
     modal.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('modal-open');
@@ -976,6 +1022,8 @@ export async function initRig() {
     for (const id of ['rigControlsRow', 'rigPresetControlsRow']) $(id)?.style.removeProperty('display');
     buildGuitarSection();
     queueLibrary();
+    // A build with ASIO is a GPL one, and the About page says so
+    invoke('rig_asio').then((asio) => { if (asio) document.querySelectorAll('[data-asio]').forEach((el) => { el.hidden = false; }); }).catch(() => {});
     // Another device's changes arrive with the library's own reads
     window.addEventListener('folderLibrary:reading', (e) => { if (e.detail?.phase === 'done') queueLibrary(); });
     $('rigToggleBtn').addEventListener('click', openRigModal);

@@ -11,6 +11,9 @@ edition = "2021"
 # Store channels turn these off (see build/channels.mjs); build-tauri.mjs rewrites `default` per channel.
 default = ["self-update", "stem-split", "login-entry"]
 debug-tools = ["tauri/devtools"]
+# Windows: ASIO beside WASAPI in NAM Rig. build-tauri.mjs turns it on for every Windows build (`--no-asio` leaves it
+# out). The ASIO SDK is taken under GPLv3, so a build with it is distributed under GPLv3 (LICENSING-WINDOWS.md)
+asio = ["rig/asio"]
 # In-app updater (desktop only; the dependency does not exist on mobile)
 self-update = ["dep:tauri-plugin-updater"]
 # Splitting a recording into stems (Windows x64, macOS on Apple silicon, Linux x86_64 and arm64, iOS, and Android arm64 and

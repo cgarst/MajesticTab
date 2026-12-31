@@ -1,8 +1,9 @@
 //! The engine on a sound card. Input and output are opened apart, so the audio crosses a small ring between them.
-//! Windows has its own back end (live/wasapi.rs); the other platforms use cpal (live/portable.rs).
+//! Windows has its own WASAPI back end (live/wasapi.rs) and, with the `asio` feature, ASIO (live/asio.rs). The other
+//! platforms use cpal (live/portable.rs), which the ASIO back end runs on too.
 
 use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
@@ -23,6 +24,18 @@ pub struct Control {
     /// The calibration's `input_db`, as `f32` bits, and the interface level it goes with.
     input_db: AtomicU32,
     interface_dbu: AtomicU32,
+    /// The latency check (latency.rs): while set, nothing is heard but its clicks.
+    pub(crate) probing: AtomicBool,
+    pub(crate) click: AtomicBool,
+    /// Samples captured and played since the start.
+    pub(crate) captured: AtomicU64,
+    pub(crate) played: AtomicU64,
+    /// The capture count when the click went out and when it came back (`u64::MAX` before), the input waiting between
+    /// the two sides then, and how loud counts as heard.
+    pub(crate) clicked_at: AtomicU64,
+    pub(crate) heard_at: AtomicU64,
+    pub(crate) waited: AtomicUsize,
+    pub(crate) threshold: AtomicU32,
     /// Highest input sample so far, as `f32` bits.
     input_peak: AtomicU32,
     /// How loud the backing is mixed in, as a linear gain in `f32` bits.
@@ -87,37 +100,91 @@ impl Control {
     }
 }
 
+#[cfg(all(windows, feature = "asio"))]
+#[path = "live/asio.rs"]
+mod asio;
+#[cfg(any(not(windows), feature = "asio"))]
+#[path = "live/portable.rs"]
+mod portable;
 #[cfg(windows)]
 #[path = "live/wasapi.rs"]
-mod backend;
-#[cfg(not(windows))]
-#[path = "live/portable.rs"]
-mod backend;
+mod wasapi;
+
+/// Running streams, closed when dropped.
+type Streams = Box<dyn std::any::Any + Send>;
 
 /// An input or output to choose from.
-#[derive(Debug, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct Device {
     pub id: String,
     pub name: String,
+    /// The driver behind it, where the system says (Windows): who made it, and its version.
+    pub provider: String,
+    pub version: String,
 }
 
 /// Whether the rig has its output to itself, so no other sound can play there.
 pub const EXCLUSIVE: bool = cfg!(windows);
 
+/// Whether this build has ASIO.
+pub const ASIO: bool = cfg!(all(windows, feature = "asio"));
+
+/// What an ASIO device's id starts with.
+pub const ASIO_PREFIX: &str = "asio:";
+
 /// The buffer sizes to offer, in samples. Windows drivers go no lower than 3 ms in exclusive mode.
 pub const BUFFERS: &[u32] = if cfg!(windows) { &[144, 192, 256, 480] } else { &[64, 128, 256] };
 
-/// The inputs and the outputs.
+/// ASIO's, which the driver narrows to what it takes.
+pub const ASIO_BUFFERS: &[u32] = &[64, 128, 256, 512];
+
+/// The inputs and the outputs. An ASIO device is in both lists under one id.
 pub fn devices() -> Result<(Vec<Device>, Vec<Device>), String> {
-    backend::devices()
+    #[cfg(windows)]
+    {
+        #[allow(unused_mut)]
+        let (mut inputs, mut outputs) = wasapi::devices()?;
+        #[cfg(feature = "asio")]
+        {
+            let (i, o) = asio::devices();
+            inputs.extend(i);
+            outputs.extend(o);
+        }
+        Ok((inputs, outputs))
+    }
+    #[cfg(not(windows))]
+    portable::devices()
 }
 
 /// The system's default output, where an exclusive rig would silence the rest of the app. Empty when there is none, or
 /// where the rig does not take its output over.
 pub fn default_output() -> String {
-    backend::default_output()
+    #[cfg(windows)]
+    return wasapi::default_output();
+    #[cfg(not(windows))]
+    String::new()
 }
 
+fn open(capture: Capture, playback: Playback, options: &Options) -> Result<(Streams, String, String), String> {
+    #[cfg(windows)]
+    {
+        let asio = [&options.input, &options.output].map(|id| id.starts_with(ASIO_PREFIX));
+        if !asio[0] && !asio[1] {
+            return wasapi::start(capture, playback, options);
+        }
+        if options.input != options.output {
+            return Err("ASIO uses one driver for both the input and the output".into());
+        }
+        #[cfg(feature = "asio")]
+        return asio::start(capture, playback, options);
+        #[cfg(not(feature = "asio"))]
+        Err("This build has no ASIO".into())
+    }
+    #[cfg(not(windows))]
+    portable::start(capture, playback, options)
+}
+
+#[derive(Clone)]
 pub struct Options {
     pub calibration: Calibration,
     /// An input device's id, or part of its name or id; the system default when empty.
@@ -135,13 +202,15 @@ pub struct Live {
     pub output_name: String,
     /// Sound to mix into the output along with the guitar.
     pub backing: Arc<Feed>,
-    _streams: backend::Streams,
+    _streams: Streams,
 }
 
 pub fn start(engine: Engine, options: &Options) -> Result<Live, String> {
     let control = Arc::new(Control::default());
     control.set_calibration(options.calibration);
     control.set_backing_gain(1.0);
+    control.clicked_at.store(u64::MAX, Relaxed);
+    control.heard_at.store(u64::MAX, Relaxed);
     let (feed, mix) = backing::channel();
     control.wanted.store(engine.active(), Relaxed);
     control.active.store(engine.active(), Relaxed);
@@ -156,7 +225,7 @@ pub fn start(engine: Engine, options: &Options) -> Result<Live, String> {
         started: false,
         calibration: Calibration::default(),
     };
-    let (streams, input_name, output_name) = backend::start(capture, playback, options)?;
+    let (streams, input_name, output_name) = open(capture, playback, options)?;
     Ok(Live { control, input_name, output_name, backing: feed, _streams: streams })
 }
 
@@ -168,6 +237,13 @@ struct Capture {
 
 impl Capture {
     fn push(&mut self, s: f32) {
+        let c = &self.control;
+        let n = c.captured.fetch_add(1, Relaxed);
+        if n >= c.clicked_at.load(Relaxed) && c.heard_at.load(Relaxed) == u64::MAX
+            && s.abs() > f32::from_bits(c.threshold.load(Relaxed))
+        {
+            c.heard_at.store(n, Relaxed);
+        }
         if s.abs() > self.control.input_peak() {
             self.control.input_peak.store(s.abs().to_bits(), Relaxed);
         }
@@ -225,6 +301,18 @@ impl Playback {
                 out.fill(0.0);
             }
             self.backing.add(out, f32::from_bits(c.backing_gain.load(Relaxed)));
+            // The check's cable runs from the output to the input: anything else sent would come round again
+            if c.probing.load(Relaxed) {
+                out.fill(0.0);
+                if c.click.swap(false, Relaxed) {
+                    let click = out.len().min(16);
+                    out[..click].fill(0.5);
+                    c.waited.store(self.ring.occupied_len(), Relaxed);
+                    c.heard_at.store(u64::MAX, Relaxed);
+                    c.clicked_at.store(c.captured.load(Relaxed), Relaxed);
+                }
+            }
+            c.played.fetch_add(n as u64, Relaxed);
         }
         c.active.store(self.engine.active(), Relaxed);
     }

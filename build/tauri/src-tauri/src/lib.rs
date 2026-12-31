@@ -672,6 +672,12 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         rig::rig_measure,
         #[cfg(any(target_os = "linux", target_os = "windows"))]
+        rig::rig_asio,
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        rig::rig_hold,
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        rig::rig_latency,
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         rig::rig_pick_capture,
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         rig::rig_capture_read,

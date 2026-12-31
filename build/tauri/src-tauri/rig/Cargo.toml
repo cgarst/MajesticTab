@@ -8,6 +8,11 @@ description = "Live guitar through NAM amp captures and effects, with click-free
 [lib]
 name = "rig"
 
+[features]
+# Windows: ASIO beside WASAPI. The ASIO SDK is taken under GPLv3, so a build with this is distributed under GPLv3
+# (LICENSING-WINDOWS.md). Without it the rig is MPL-2.0 throughout.
+asio = ["cpal/asio"]
+
 [dependencies]
 nam-rs = "=0.5.1"
 infinitedsp-core = "=1.2.0"
@@ -15,7 +20,8 @@ ringbuf = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-[target.'cfg(not(any(target_os = "linux", target_os = "windows")))'.dependencies]
+# On Windows only for ASIO (src/live/asio.rs)
+[target.'cfg(not(target_os = "linux"))'.dependencies]
 cpal = "=0.18.2"
 
 # Exclusive-mode WASAPI (src/live/wasapi.rs): cpal only opens shared mode
@@ -29,6 +35,7 @@ windows = { version = "0.62", features = [
     "Win32_Security",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_Registry",
     "Win32_System_Threading",
     "Win32_System_Variant",
     "Win32_UI_Shell_PropertiesSystem",

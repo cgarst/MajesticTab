@@ -6890,6 +6890,10 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 .rig-sound { gap: 16px; max-width: 520px; }
 .rig-field { display: flex; flex-direction: column; gap: 4px; margin: 0; color: var(--ink2); }
 .rig-field .form-select, .rig-field .form-control { min-height: 44px; }
+.rig-latency { margin: 0; font-family: var(--font-display); font-size: 32px; color: var(--ink); }
+/* Steinberg's mark is black art: it sits on white in every theme */
+.rig-asio-mark { display: flex; align-items: center; gap: 12px; }
+.rig-asio-mark img { flex: none; padding: 4px; background: #fff; border-radius: var(--r-control); }
 .rig-stepper { display: flex; gap: 8px; }
 .rig-stepper .btn { flex: none; min-width: 44px; min-height: 44px; }
 /* The webview's own up and down arrows ignore the theme: the buttons beside the field replace them */

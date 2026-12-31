@@ -6,7 +6,8 @@
 //! turn it down), or those two settings hidden, and a test by ear on real hardware.
 //!
 //! On Windows the rig has its output to itself (exclusive mode, rig/src/live/wasapi.rs). When that is the output the app
-//! plays on, the page sends its sound here to be mixed in (src/rig/audioBridge.js, rig_bridge.rs).
+//! plays on, the page sends its sound here to be mixed in (src/rig/audioBridge.js, rig_bridge.rs). With the `asio`
+//! feature ASIO drivers are offered too, and the app's sound is mixed into those the same way.
 //!
 //! TODO(rig, macOS): CoreAudio through cpal should need little. Reword the microphone usage string, which names only
 //! the tuner, and check the sandboxed App Store build can open an interface.
@@ -27,7 +28,7 @@ use std::time::Duration;
 use rig::calibration::{Measured, measure};
 #[cfg(target_os = "linux")]
 use rig::route::Route;
-use rig::{Calibration, Engine, Preset, live};
+use rig::{Calibration, Engine, Preset, latency, live};
 use serde::{Deserialize, Serialize};
 
 #[cfg(windows)]
@@ -91,7 +92,8 @@ impl Running {
     #[cfg(not(target_os = "linux"))]
     fn route(&mut self, _background: &str, backing_db: f32) {
         let output = &self.device.output;
-        self.together = output.is_empty() || *output == live::default_output();
+        // An ASIO driver is not one of Windows' outputs, and may not leave Windows any sound on its interface
+        self.together = output.is_empty() || output.starts_with(live::ASIO_PREFIX) || *output == live::default_output();
         self.level = gain(backing_db);
         self.live.control.set_backing_gain(self.level);
     }
@@ -127,6 +129,9 @@ pub struct Devices {
     inputs: Vec<live::Device>,
     outputs: Vec<live::Device>,
     buffers: &'static [u32],
+    asio_buffers: &'static [u32],
+    /// This build has ASIO.
+    asio: bool,
     /// The rig has its output to itself.
     exclusive: bool,
     default_output: String,
@@ -159,6 +164,8 @@ pub async fn rig_devices() -> Result<Devices, String> {
         inputs,
         outputs,
         buffers: live::BUFFERS,
+        asio_buffers: live::ASIO_BUFFERS,
+        asio: live::ASIO,
         exclusive: live::EXCLUSIVE,
         default_output: live::default_output(),
     })
@@ -299,6 +306,27 @@ pub async fn rig_measure(state: State<'_, Rig>) -> Result<Level, String> {
         Measured::Silent => (None, false),
     };
     Ok(Level { peak, gain_db, clipped })
+}
+
+/// Whether this build has ASIO, and so is distributed under the GPL (LICENSING-WINDOWS.md).
+#[tauri::command]
+pub fn rig_asio() -> bool {
+    live::ASIO
+}
+
+/// Silences the rig while a cable runs from its output to its input, for the latency check, or lets it play again.
+#[tauri::command]
+pub fn rig_hold(state: State<'_, Rig>, on: bool) {
+    if let Some(c) = control(&state) {
+        latency::hold(&c, on);
+    }
+}
+
+/// Times clicks sent round the cable. The rig stays silent until `rig_hold(false)`.
+#[tauri::command]
+pub async fn rig_latency(state: State<'_, Rig>) -> Result<latency::Report, String> {
+    let c = control(&state).ok_or("Turn NAM Rig on first")?;
+    tauri::async_runtime::spawn_blocking(move || latency::check(&c)).await.map_err(|e| e.to_string())?
 }
 
 /// A free name in `dir` for this capture: its own, or numbered when another file has it.

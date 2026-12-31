@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { rewriteCargoToml, rewriteSeparatorToml } from './cargo-toml.mjs';
 import { buildOrt } from './build-ort.mjs';
+import { asioEnv } from './asio-sdk.mjs';
 import { verifyOrExit } from './verify-channel.mjs';
 import { fillManifest } from './flatpak-manifest.mjs';
 import { playVersionCode } from './play-version-code.mjs';
@@ -27,6 +28,8 @@ const debugTools = buildOptions.includes('--debug-tools') || buildOptions.includ
 const macosX64 = buildOptions.includes('--x86_64');
 const arm64Only = buildOptions.includes('--arm64');
 const windowsArm64 = arm64Only && target === 'windows';
+// ASIO is in every Windows build unless --no-asio asks for one that is MPL throughout (LICENSING-WINDOWS.md).
+const asio = target === 'windows' && !buildOptions.includes('--no-asio');
 const macosAppStore = buildOptions.includes('--appstore') || channel === 'appstore-mac';
 // The fdroid channel builds one APK per ABI (F-Droid has no split support of its own: one Builds entry each). The digit
 // is added to the versionCode (10 * versionCode + digit, F-Droid's VercodeOperation) so that on a device that runs
@@ -84,16 +87,17 @@ if (!validTargets.includes(target)
   || !isValidChannel(channel)
   || !channels[channel].platforms.includes(target)
   || (buildOptions.includes('--appstore') && channelOption && channel !== 'appstore-mac')
-  || buildOptions.some((option) => option !== '--debug-tools' && option !== '--debug' && option !== '--x86_64' && option !== '--arm64' && option !== '--appstore')
+  || buildOptions.some((option) => option !== '--debug-tools' && option !== '--debug' && option !== '--x86_64' && option !== '--arm64' && option !== '--appstore' && option !== '--no-asio')
   || new Set(buildOptions).size !== buildOptions.length
   || (buildOptions.includes('--debug-tools') && buildOptions.includes('--debug'))
   || (debugTools && (target === 'android' || target === 'ios') && buildOptions.includes('--debug-tools'))
   || (macosX64 && target !== 'macos')
+  || (buildOptions.includes('--no-asio') && target !== 'windows')
   || (arm64Only && target !== 'windows' && target !== 'android')
   // Play carries every ABI, and fdroid picks its one with --abi.
   || (arm64Only && target === 'android' && (channel === 'play' || channel === 'fdroid'))
   || (macosAppStore && (target !== 'macos' || macosX64))) {
-  console.error(`Usage: node build/build-tauri.mjs [${validTargets.join('|')}] [--debug-tools|--debug] [--x86_64 (macos only)] [--arm64 (windows, or an arm64-only android APK; not play or fdroid)] [--appstore (macos only, sandboxed Mac App Store build)] [--channel=<${Object.keys(channels).join('|')}> (default ${DEFAULT_CHANNEL}; must match the target platform)]`);
+  console.error(`Usage: node build/build-tauri.mjs [${validTargets.join('|')}] [--debug-tools|--debug] [--x86_64 (macos only)] [--arm64 (windows, or an arm64-only android APK; not play or fdroid)] [--no-asio (windows)] [--appstore (macos only, sandboxed Mac App Store build)] [--channel=<${Object.keys(channels).join('|')}> (default ${DEFAULT_CHANNEL}; must match the target platform)]`);
   process.exit(2);
 }
 
@@ -268,6 +272,13 @@ if (target === 'macos' || target === 'ios') requireHost('darwin', target === 'io
 if (target === 'linux') requireHost('linux', 'Linux');
 
 await mkdir(distDir, { recursive: true });
+// The SDK and what Cargo needs to build against it, and the license files an ASIO build must carry
+const asioFeature = asio ? ['--features', 'asio'] : [];
+const asioLicenses = asio ? {
+  [path.join(rootDir, 'LICENSING-WINDOWS.md')]: 'LICENSING-WINDOWS.md',
+  [path.join(rootDir, 'src', 'licenses', 'gpl-3.0.txt')]: 'LICENSE-GPL-3.0.txt',
+} : {};
+if (asio) Object.assign(env, await asioEnv(path.join(tauriDir, 'target', 'asio-sdk')).catch((error) => fail(error.message)));
 const packageManifest = JSON.parse(await readFile(path.join(tauriDir, 'package.json'), 'utf8'));
 const requiredPackages = { ...packageManifest.dependencies, ...packageManifest.devDependencies };
 const installedVersions = await Promise.all(Object.entries(requiredPackages).map(async ([name, version]) => {
@@ -980,7 +991,7 @@ ${gpPaths}
   const version = appVersion;
   if (!/^\d+\.\d+\.\d+$/.test(version)) fail(`Cannot make an MSIX version from "${version}".`);
   const arch = windowsArm64 ? 'arm64' : 'x64';
-  run('npm', ['run', 'tauri', '--', 'build', '--no-bundle', ...(windowsArm64 ? ['--target', 'aarch64-pc-windows-msvc'] : [])]);
+  run('npm', ['run', 'tauri', '--', 'build', '--no-bundle', ...asioFeature, ...(windowsArm64 ? ['--target', 'aarch64-pc-windows-msvc'] : [])]);
   const releaseDir = windowsArm64
     ? path.join(tauriDir, 'target', 'aarch64-pc-windows-msvc', 'release')
     : path.join(tauriDir, 'target', 'release');
@@ -992,6 +1003,7 @@ ${gpPaths}
   if (!windowsArm64 && channelCapabilities.stemSplit) {
     for (const [staged, name] of await stageStemSplitLibraries(releaseDir)) await cp(staged, path.join(layout, name));
   }
+  for (const [source, name] of Object.entries(asioLicenses)) await cp(source, path.join(layout, name));
   const iconDir = path.join(tauriDir, 'src-tauri', 'icons', 'windows');
   for (const [size, name] of [[44, 'Square44x44Logo'], [50, 'StoreLogo'], [150, 'Square150x150Logo']]) {
     await cp(path.join(iconDir, `${size}x${size}.png`), path.join(layout, 'Assets', `${name}.png`));
@@ -1133,13 +1145,22 @@ ${gpPaths}
     buildArgs.push('--config', JSON.stringify({ bundle: { macOS: { minimumSystemVersion: '13.4' } } }));
   }
   if (debugTools) buildArgs.push('--features', 'debug-tools');
+  buildArgs.push(...asioFeature);
+  // Where stem splitting adds its libraries below, these go in the same list
+  // A file, not inline JSON: npm runs through a shell on Windows
+  if (asio && !stemSplit) {
+    const licenses = path.join(tauriDir, 'target', 'asio-config.json');
+    await mkdir(path.dirname(licenses), { recursive: true });
+    await writeFile(licenses, JSON.stringify({ bundle: { resources: asioLicenses } }));
+    buildArgs.push('--config', licenses);
+  }
   if (macosX64) buildArgs.push('--target', 'x86_64-apple-darwin');
   if (windowsArm64) buildArgs.push('--target', 'aarch64-pc-windows-msvc');
   run('npm', buildArgs, { env: buildEnv });
   if (stemSplit) {
     const libraries = await stageStemSplitLibraries(path.join(tauriDir, 'target', 'release'));
     const resources = path.join(tauriDir, 'target', 'stem-split-config.json');
-    await writeFile(resources, JSON.stringify({ bundle: { resources: Object.fromEntries(libraries) } }));
+    await writeFile(resources, JSON.stringify({ bundle: { resources: { ...Object.fromEntries(libraries), ...asioLicenses } } }));
     // Bundling takes what the build took, less the build-only options
     const bundleArgs = ['run', 'tauri', '--', 'bundle', '--bundles', ...bundles, ...buildArgs.slice(5), '--config', resources];
     run('npm', bundleArgs, { env: buildEnv });
