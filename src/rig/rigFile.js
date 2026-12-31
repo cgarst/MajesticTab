@@ -3,7 +3,8 @@
 // `rig.mrig` a library song keeps in its folder. A "bundle" is { rigs, captures: Map(path -> bytes), tones }, where
 // `rigs` are in the spec's form and `tones` are [{ scoreSha256, changes }]. Pure: no DOM, no device.
 
-import { openMpak, readDirectory, readEntry, zipParts, concatParts, bytesSource, checkEntryName, sha256 } from '../mpak/core/index.js';
+import { openMpak, readDirectory, readEntry, zipParts, concatParts, bytesSource, checkEntryName, packReady } from '../mpak/pack.js';
+import { sha256 } from '../utils/sha256.js';
 import { PEDALS, PRESET_KNOBS } from './pedals.js';
 import { SLOTS } from './toneMap.js';
 
@@ -108,6 +109,7 @@ const usable = (path) => {
 const rigsOf = (list) => (Array.isArray(list) ? list.filter((r) => r && Array.isArray(r.tones) && r.tones.length) : []);
 /** The captures the rigs name, read with `read`. One that is not the file its tone was made with is left out. */
 async function capturesOf(rigs, has, read) {
+    await packReady();   // checkEntryName
     const captures = new Map();
     for (const amp of rigs.flatMap((r) => r.tones.map((t) => t?.amp))) {
         if (!amp || !usable(amp.path) || captures.has(amp.path) || !has(amp.path)) continue;

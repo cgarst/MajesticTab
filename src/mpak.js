@@ -7,16 +7,17 @@ import {
     MEDIA_TYPE,
     ANCHOR,
     MpakError,
-    sha256,
     derivedPackId,
     bytesSource,
+    packReady,
     readDirectory,
     readEntry,
     openMpak as coreOpenMpak,
     buildMpak as coreBuildMpak,
     placeBarTimes,
     isBarTimes,
-} from './mpak/core/index.js';
+} from './mpak/pack.js';
+import { sha256 } from './utils/sha256.js';
 import { flattenStemLayer, nestStemLayer, recordingSources } from './mpak/stemLayer.js';
 import { decodeText } from './utils/decodeText.js';
 import { getInstrumentMode } from './utils/tuningUtils.js';
@@ -291,6 +292,7 @@ function otherPackScores(file) {
  * list (inputs `{ file, label?, origin?, tuning?, startPage?, endPage?, pages? }`).
  */
 export async function buildMpak(file, options = {}) {
+    await packReady();   // ANCHOR
     const { getAudioFile } = await import('./audioSync/audioFileStore.js');
     const { listRecords, isSyncSharedFromOriginal, mediaKey } = await import('./audioSync/syncStore.js');
 
@@ -1252,6 +1254,7 @@ export function mapRecordingsToSlots(manifest, { instrumentMode = 'guitar' } = {
  */
 export async function applyMpakExtras(data, opened, options = {}) {
     if (pathLibrary(options.songId)) return;   // folder library: the pack's audio and sync are read through the merged view (wiring step 3), never copied into the per-key stores
+    await packReady();   // ANCHOR
     const { saveAudioFile, linkAudioFile } = await import('./audioSync/audioFileStore.js');
     const { readAudioDuration } = await import('./audioSync/audioDuration.js');
     const { saveRecord, loadStoredRecord, samePoints, setSyncSharedFromOriginal, mediaKey, SYNC_CHANGED_EVENT } = await import('./audioSync/syncStore.js');

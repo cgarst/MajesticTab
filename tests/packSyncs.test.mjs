@@ -1,8 +1,10 @@
 // The pack index in song.json holds stubs of sync maps; the points come back from the pack.
+import './helpers/packWasm.mjs';   // builds and loads the .mpak code
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from './helpers/memoryStore.js';
-import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
+import { buildMpak, concatParts } from '../src/mpak/pack.js';
+import { sha256 } from '../src/utils/sha256.js';
 import { packSummaryOfBytes, readViewSyncs, applySyncs, isSyncStub } from '../src/storage/packSyncs.js';
 import { putSongIndex, newSongJson, formatOps } from '../src/storage/songJson.js';
 import { libraryRule } from '../src/storage/libraryRules.js';

@@ -13,7 +13,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 
-import { openMpak, placeBarTimes } from '../../src/mpak/core/index.js';
+import { openMpak, placeBarTimes } from '../../src/mpak/pack.js';
 import { buildScoreTimeline, playedBarsFromLookup } from '../../src/audioSync/scorePositions.js';
 import { scoreNotes } from '../../src/audioSync/scoreEvents.js';
 import { autoAlign } from '../../src/audioSync/align.js';

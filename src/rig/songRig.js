@@ -6,7 +6,7 @@ import { getCurrentFile } from '../main.js';
 import { activePathId, getFolderLibrary } from '../folderLibraryPath.js';
 import { getTabStorageId } from '../utils/sessionOverrides.js';
 import { safeId } from '../looseStorage.js';
-import { sha256 } from '../mpak/core/index.js';
+import { sha256 } from '../utils/sha256.js';
 import { bundleOfPack, bundleOfRig, fromSpecRig, fromTone, readRigFile, writeRigFile } from './rigFile.js';
 
 const invoke = (command, args) => window.__TAURI__.core.invoke(command, args);

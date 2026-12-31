@@ -12,7 +12,7 @@
 //   * a file the person did not ask about is never touched; no recents, nothing runs at startup, nothing is written to a pack or to library.json.
 // Writes go only to the library's own store (the flag-gated IndexedDB library), which is passed in.
 import { SLOTS, partOfRole, roleForPart, isSlot } from './audioSync/slots.js';
-import { sha256 } from './mpak/core/index.js';
+import { sha256 } from './utils/sha256.js';
 import { ConflictError, moveFile } from './storage/contract.js';
 import { updateSongJson, readSongJson, JsonDocError } from './storage/songJson.js';
 import { updateBookJson } from './storage/bookJson.js';

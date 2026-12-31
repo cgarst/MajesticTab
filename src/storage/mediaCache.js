@@ -2,7 +2,7 @@
 // Keeps the tabs and audio read from a library server on the device, so a song is downloaded once. A file is known by its
 // path and version, so a changed one is read again; the oldest used are removed to stay under the limit. Text files are
 // always read from the server, as they are edited in place. The device may clear the cache at any time.
-import { sha256 } from '../mpak/core/index.js';
+import { sha256 } from '../utils/sha256.js';
 
 export const CACHE_LIMIT = 1024 * 1048576;
 const CACHED = /\.(gp|gp3|gp4|gp5|gpx|pdf|mpak|m4a|mp4|mp3|aac|wav|flac|ogg|opus)$/i;

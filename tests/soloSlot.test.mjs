@@ -1,4 +1,5 @@
 // The third part, Solo: the role mapping, a stem set's solo mix, which recording of a pack fills it and the shared-map flag.
+import './helpers/packWasm.mjs';   // builds and loads the .mpak code
 import test from 'node:test';
 import assert from 'node:assert/strict';
 

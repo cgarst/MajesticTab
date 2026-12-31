@@ -3,6 +3,7 @@
 // compares. The fields a pack does not carry are listed in KNOWN_LOST on purpose: they live in the library index, not in
 // the pack. When the format starts carrying one, this test fails until the list is updated, so the gap cannot widen or
 // close unnoticed. (A full IndexedDB round trip needs a browser; this runs in Node.)
+import './helpers/packWasm.mjs';   // builds and loads the .mpak code
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -153,9 +154,10 @@ test('a tab in a set writes its origin into the pack, a tab outside one writes n
 });
 
 test('the reader refuses an empty or non-string origin (SPEC section 6.4)', async () => {
-    const { manifestSchemaErrors } = await import('../src/mpak/core/check.js');
+    const { buildMpak: build } = await import('../src/mpak/pack.js');
     const base = { format: 'mpak', version: 1, scores: [{ id: 'a', path: 'score/a.txt', format: 'txt', sha256: '0'.repeat(64) }] };
-    assert.equal(manifestSchemaErrors({ ...base, scores: [{ ...base.scores[0], origin: 'Pub' }] }).length, 0);
-    assert.ok(manifestSchemaErrors({ ...base, scores: [{ ...base.scores[0], origin: '' }] }).length > 0);
-    assert.ok(manifestSchemaErrors({ ...base, scores: [{ ...base.scores[0], origin: 7 }] }).length > 0);
+    const withOrigin = (origin) => build({ ...base, scores: [{ ...base.scores[0], origin }] }, {});
+    await withOrigin('Pub');
+    await assert.rejects(withOrigin(''), /origin: must be a non-empty string/);
+    await assert.rejects(withOrigin(7), /origin: must be a non-empty string/);
 });

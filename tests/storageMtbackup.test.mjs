@@ -1,9 +1,11 @@
 // Run with: node --test tests/storageMtbackup.test.mjs
+import './helpers/packWasm.mjs';   // builds and loads the .mpak code
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { writeBackup, openBackup, blobSource, BACKUP_VERSION, OLD_BACKUP_MESSAGE } from '../src/storage/mtbackup.js';
 import { emptyLibraryDoc, toProfileDoc } from '../src/storage/libraryDocs.js';
-import { concatParts, zipParts, sha256, MpakError } from '../src/mpak/core/index.js';
+import { concatParts, zipParts, MpakError } from '../src/mpak/pack.js';
+import { sha256 } from '../src/utils/sha256.js';
 
 const enc = new TextEncoder();
 const docs = () => ({ libraryDoc: emptyLibraryDoc(), profileDoc: toProfileDoc({}) });

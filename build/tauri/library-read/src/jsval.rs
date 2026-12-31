@@ -74,15 +74,6 @@ pub fn truthy(v: &Value) -> bool {
     }
 }
 
-/// Names every object has in JavaScript (`'toString' in {}` is true). A value that is one of these where the checks look a name up in an
-/// object makes the JavaScript answer differently; such a file is left to the JavaScript code.
-pub fn is_object_prototype_name(s: &str) -> bool {
-    matches!(
-        s,
-        "constructor" | "hasOwnProperty" | "isPrototypeOf" | "propertyIsEnumerable" | "toLocaleString" | "toString" | "valueOf" | "__proto__" | "__defineGetter__" | "__defineSetter__" | "__lookupGetter__" | "__lookupSetter__"
-    )
-}
-
 /// The keys of an object in the order JavaScript lists them: names that are array indices ("0", "17") first, ascending, then the rest in
 /// the order they were written. (serde_json keeps the written order with `preserve_order`.)
 pub fn js_keys(o: &Obj) -> Vec<&String> {

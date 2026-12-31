@@ -10,6 +10,14 @@ Read when changing build scripts, toolchain pins, Cargo or lockfiles, or store p
 - When code really needs a new host, add it to `allowedRemoteHosts` in the same change, with a comment saying why.
 - Before pushing any change that adds a URL string under `src/`, run `cd build/tauri && npm ci && node prepare-tauri-frontend.mjs --android` (or grep the diff for `https\?://`) and confirm no "Unapproved external URLs" error.
 
+## The .mpak code (WebAssembly)
+
+Reading and writing `.mpak` files (and the app's other ZIP files) is written once, in `tauri/library-read` (`zip.rs`, `zip_write.rs`, `check.rs`, `mpak.rs`). The native code links it, and the page loads it as `src/mpak/pack.wasm` through `src/mpak/pack.js` (the module's side is `wasm.rs`, whose header has how the two talk).
+
+- **Built from source everywhere, never committed:** `tauri/build-pack-wasm.mjs`, called by `prepare-tauri-frontend.mjs` (so every app build), `run_web.sh` and `tests/helpers/packWasm.mjs`. The server image builds it in a stage of its own. It needs `cargo` and the standard library for `wasm32-unknown-unknown`: the script adds the target with `rustup`, and without `rustup` (the Flatpak SDK) downloads the standard library of the toolchain's version from static.rust-lang.org.
+- **No bindings generator and no `wasm-opt`:** plain `cargo` and a hand-written interface, so there is no tool whose version must match a crate. Keep it that way, and keep the crates it pulls in pure Rust (no C).
+- **Reproducible:** it is inside the APK F-Droid compares. The script sets its own `RUSTFLAGS` (path remaps) and the crate's `wasm` profile; `Cargo.lock` is used `--locked`. F-Droid's recipe needs no step for it.
+
 ## Local store builds
 
 Release signing secrets live in the gitignored `.env` at the repo root (`ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, etc.). `build/build-tauri.mjs` loads it automatically, but only for variables not already set in the environment. Do not export, override, or generate substitute keystores. Just run, e.g., the Play build:

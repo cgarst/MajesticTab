@@ -8,6 +8,8 @@
 set -e
 cd "$(dirname "$(readlink -f "$0")")"
 PORT="${1:-8000}"
+# The .mpak code is built from Rust into src/mpak/pack.wasm (needs node and cargo)
+node build/tauri/build-pack-wasm.mjs
 echo "Serving $PWD on http://localhost:$PORT/src/"
 exec python3 -I - "$PORT" <<'PY'
 import http.server, sys

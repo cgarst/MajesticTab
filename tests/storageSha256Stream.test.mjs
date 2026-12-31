@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSha256, sha256OfChunks } from '../src/storage/sha256Stream.js';
-import { sha256 } from '../src/mpak/core/index.js';
+import { sha256 } from '../src/utils/sha256.js';
 
 const bytes = (n, seed = 1) => { const b = new Uint8Array(n); let x = seed; for (let i = 0; i < n; i++) { x = (x * 1103515245 + 12345) >>> 0; b[i] = x >>> 24; } return b; };
 

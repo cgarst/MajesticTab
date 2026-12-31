@@ -1,5 +1,8 @@
 // Packs and the small JSON files of song folders, for the gather parity test. Made with the repo's own writer; made-up bytes, no tabs.
-import { buildMpak, concatParts, scoreEntry, sha256, zipParts } from '../../src/mpak/core/index.js';
+import '../helpers/packWasm.mjs';   // builds and loads the .mpak code
+import { buildMpak, concatParts, zipParts } from '../../src/mpak/pack.js';
+import { sha256 } from '../../src/utils/sha256.js';
+import { scoreEntry } from '../helpers/scoreEntry.mjs';
 
 const u8 = (s) => new TextEncoder().encode(s);
 const json = (o) => Buffer.from(JSON.stringify(o));

@@ -1,8 +1,5 @@
-//! Validation of manifest.json, sync files and beat files: a port of src/mpak/core/check.js. The same checks in the same order, with
-//! the same error strings (they end up in a pack's warnings and errors, which the page shows).
-//!
-//! One thing is left to the JavaScript code: a score format, anchor type or similar that is a name every JavaScript object has
-//! (`toString`, `constructor`): the JavaScript answers differently there by accident. `tainted` is set when that happens.
+//! Validation of manifest.json, sync files and beat files, written by hand against the schemas of MusicPackSpec (`schema/`), which are
+//! the normative form. The error strings end up in a pack's warnings and errors, which the page shows.
 
 use crate::jsval::*;
 use serde_json::Value;
@@ -97,7 +94,7 @@ pub fn path_ok(s: &str) -> bool {
     true
 }
 
-const ANCHOR_FORMATS: [(&str, &str); 13] = [
+pub const ANCHOR_FORMATS: [(&str, &str); 13] = [
     ("gp3", "bar"), ("gp4", "bar"), ("gp5", "bar"), ("gp", "bar"), ("gpx", "bar"), ("musicxml", "bar"), ("mxl", "bar"), ("mscz", "bar"),
     ("midi", "tick"), ("abc", "text"), ("alphatex", "bar"), ("pdf", "pdf"), ("txt", "text"),
 ];
@@ -106,14 +103,13 @@ pub fn anchor_of(format: &str) -> Option<&'static str> {
 }
 const ANCHOR_LIST: &str = "gp3, gp4, gp5, gp, gpx, musicxml, mxl, mscz, midi, abc, alphatex, pdf, txt";
 
-pub struct Checker {
-    pub errs: Vec<String>,
-    pub tainted: bool,
+struct Checker {
+    errs: Vec<String>,
 }
 
 impl Checker {
     fn new() -> Self {
-        Checker { errs: Vec::new(), tainted: false }
+        Checker { errs: Vec::new() }
     }
     fn ck(&mut self, path: &str, ok: bool, m: &str) -> bool {
         if !ok {
@@ -121,22 +117,11 @@ impl Checker {
         }
         ok
     }
-    /// `name in OBJECT_WITH_THESE_KEYS`, noting the names every object has
-    fn key_in(&mut self, v: Option<&Value>, keys: &[&str]) -> bool {
-        match v {
-            Some(Value::String(s)) => {
-                if is_object_prototype_name(s) {
-                    self.tainted = true;
-                }
-                keys.contains(&s.as_str())
-            }
-            Some(Value::Array(_) | Value::Object(_)) => {
-                self.tainted = true;
-                false
-            }
-            _ => false,
-        }
-    }
+}
+
+/// The value is a string and one of `keys`
+fn one_of(v: Option<&Value>, keys: &[&str]) -> bool {
+    matches!(v, Some(Value::String(s)) if keys.contains(&s.as_str()))
 }
 
 fn s_ok(v: Option<&Value>, f: fn(&str) -> bool) -> bool {
@@ -345,7 +330,7 @@ fn check_score(c: &mut Checker, t: &Value, at: &str) {
         c.ck(&format!("{at}/externalPath"), s_ok(o.get("externalPath"), path_ok), "must be a relative path");
     }
     let keys: Vec<&str> = ANCHOR_FORMATS.iter().map(|(f, _)| *f).collect();
-    let in_anchor = is_str(o.get("format")) && c.key_in(o.get("format"), &keys);
+    let in_anchor = one_of(o.get("format"), &keys);
     c.ck(&format!("{at}/format"), in_anchor, &format!("is required and must be one of {ANCHOR_LIST}"));
     if (has_ext || has(o, "startPage") || has(o, "endPage")) && has(o, "format") {
         c.ck(&format!("{at}/format"), o.get("format").and_then(Value::as_str) == Some("pdf"), "must be \"pdf\" when externalPath, startPage or endPage is present");
@@ -652,17 +637,14 @@ fn manifest_rule_errors(m: &Obj) -> Vec<String> {
     errs
 }
 
-/// `validateManifest`: Err(()) when a value made the answer depend on JavaScript's own object names (left to the JavaScript code).
-pub fn validate_manifest(m: &Value) -> Result<Vec<String>, ()> {
+/// The errors of a manifest: of its structure, or when that is sound, of the rules a schema cannot express.
+pub fn validate_manifest(m: &Value) -> Vec<String> {
     let mut c = Checker::new();
     manifest_schema_errors(&mut c, m);
-    if c.tainted {
-        return Err(());
-    }
     if !c.errs.is_empty() {
-        return Ok(c.errs);
+        return c.errs;
     }
-    Ok(manifest_rule_errors(m.as_object().unwrap()))
+    manifest_rule_errors(m.as_object().unwrap())
 }
 
 fn bar_point(c: &mut Checker, p: &Obj, at: &str) {
@@ -712,7 +694,7 @@ fn sync_schema_errors(c: &mut Checker, s: &Value) {
     c.ck("/version", num_eq(o.get("version"), 1.0), "must be 1");
     c.ck("/recording", s_ok(o.get("recording"), id_ok), "is required and must be an id");
     c.ck("/score", s_ok(o.get("score"), id_ok), "is required and must be an id");
-    let anchor_ok = c.key_in(o.get("anchorType"), &POINT_KINDS);
+    let anchor_ok = one_of(o.get("anchorType"), &POINT_KINDS);
     c.ck("/anchorType", anchor_ok, "is required and must be bar, tick, pdf or text");
     if has(o, "updatedAt") {
         c.ck("/updatedAt", s_ok(o.get("updatedAt"), date_ok), "must be a date-time");
@@ -759,9 +741,6 @@ fn sync_rule_errors(c: &mut Checker, s: &Obj, score_format: Option<&str>) {
         c.errs.push("times not strictly increasing".into());
     }
     if let Some(f) = score_format.filter(|f| !f.is_empty()) {
-        if is_object_prototype_name(f) {
-            c.tainted = true;
-        }
         let anchor = str_of(s, "anchorType");
         if anchor_of(f) != anchor {
             c.errs.push(format!("anchorType {} does not match score format {f}", anchor.unwrap_or("undefined")));
@@ -770,20 +749,14 @@ fn sync_rule_errors(c: &mut Checker, s: &Obj, score_format: Option<&str>) {
 }
 
 /// `validateSync`
-pub fn validate_sync(s: &Value, score_format: Option<&str>) -> Result<Vec<String>, ()> {
+pub fn validate_sync(s: &Value, score_format: Option<&str>) -> Vec<String> {
     let mut c = Checker::new();
     sync_schema_errors(&mut c, s);
-    if c.tainted {
-        return Err(());
-    }
     if !c.errs.is_empty() {
-        return Ok(c.errs);
+        return c.errs;
     }
     sync_rule_errors(&mut c, s.as_object().unwrap(), score_format);
-    if c.tainted {
-        return Err(());
-    }
-    Ok(c.errs)
+    c.errs
 }
 
 /// `validateBeats`

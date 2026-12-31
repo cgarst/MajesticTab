@@ -7,7 +7,7 @@ import { createTestFolderLibrary as createFolderLibrary } from './storage/native
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { readSongJson } from '../src/storage/songJson.js';
 import { libraryHashes, libraryPacks, packFolderOf, songHolds, changedTab, changedPack } from '../src/bulkImport/dedupe.js';
-import { sha256 } from '../src/mpak/core/index.js';
+import { sha256 } from '../src/utils/sha256.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 
 const u8 = (s) => new TextEncoder().encode(s);

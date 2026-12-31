@@ -22,3 +22,12 @@ sha2 = "0.10"
 unicode-normalization = "0.1"
 crc32fast = "1"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+# The page's WebAssembly module (src/wasm.rs), built by build/tauri/build-pack-wasm.mjs. Small, and the same from the same source.
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -5,6 +5,14 @@
 
 ARG GPU=none
 
+# The .mpak code as the page's WebAssembly module (src/mpak/pack.wasm), built from the Rust with Node from the frontend's image
+FROM rust:1.99-trixie AS pack-wasm
+COPY --from=node:24-trixie-slim /usr/local/bin/node /usr/local/bin/node
+WORKDIR /repo
+COPY build/tauri/library-read build/tauri/library-read
+COPY build/tauri/build-pack-wasm.mjs build/tauri/
+RUN mkdir -p src/mpak && node build/tauri/build-pack-wasm.mjs
+
 FROM node:24-trixie-slim AS frontend
 WORKDIR /repo/build/tauri
 COPY build/tauri/package.json build/tauri/package-lock.json ./
@@ -15,7 +23,9 @@ COPY src /repo/src
 COPY build/channels.mjs /repo/build/channels.mjs
 COPY build/tauri/prepare-tauri-frontend.mjs build/tauri/build-scanic.mjs ./
 COPY build/tauri/src-tauri/tauri.conf.json src-tauri/tauri.conf.json
-ENV MAJESTICTAB_CHANNEL=stable
+COPY --from=pack-wasm /repo/src/mpak/pack.wasm /repo/src/mpak/pack.wasm
+COPY build/tauri/build-pack-wasm.mjs ./
+ENV MAJESTICTAB_CHANNEL=stable MAJESTICTAB_PACK_WASM_PREBUILT=1
 RUN node prepare-tauri-frontend.mjs
 
 FROM rust:1.99-trixie AS rust-none

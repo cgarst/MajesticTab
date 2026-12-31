@@ -1,3 +1,4 @@
+import './helpers/packWasm.mjs';   // builds and loads the .mpak code
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveBarTimeSyncs, resolveCachedBarTimeSync } from '../src/storage/barTimeSyncs.js';

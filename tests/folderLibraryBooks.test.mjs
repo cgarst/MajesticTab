@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveBookJson, newBookJson } from '../src/storage/bookJson.js';
-import { sha256 } from '../src/mpak/core/index.js';
+import { sha256 } from '../src/utils/sha256.js';
 import { folderLibrarySongs, folderAlbumBookTabs, addFolderBooksToArtists, markFolderLibraryStale, sliceOf, viewToSong } from '../src/folderLibrarySongs.js';
 import { resolveByPath, fileForPath } from '../src/folderLibraryPath.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';

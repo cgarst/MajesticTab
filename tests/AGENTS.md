@@ -7,6 +7,7 @@ Read when running the app, driving it over CDP or debugging.
 Serve from the project root, then open the app with a fixture via `?test=<filename>` (auto-loads from `tests/`, bypassing the file picker):
 
 ```bash
+node build/tauri/build-pack-wasm.mjs      # src/mpak/pack.wasm, which opening a .mpak needs
 python3 -m http.server 8000 &
 python3 tests/debug_browser.py &        # Playwright Chromium, CDP on 9333, opens the Duo fixture
 ```
@@ -41,6 +42,8 @@ python3 tests/cdp.py eval "window.__r"                # eval does not await: pol
 ## Node tests and the Rust
 
 The library read and the rules of the files it writes are Rust, so Node tests need `cargo`: they build and run `library-read-cli`. A test that writes song.json, book.json or stems.json imports `tests/helpers/libraryRules.mjs`, directly or through `helpers/memoryStore.js` or `storage/nativeReadHarness.mjs`; without it the write fails with "A library is kept by the app only".
+
+The `.mpak` code is Rust too: a test that reaches `src/mpak/pack.js` (directly, or through `mpak.js`, rigs, backups or pack summaries) imports `tests/helpers/packWasm.mjs`, which builds `src/mpak/pack.wasm` and loads it.
 
 ## Debugging workflow
 

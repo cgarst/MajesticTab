@@ -3,51 +3,18 @@
 // packs, so it holds only a stub of each sync map: { stub: 1, anchorType, count, hash }. The points are read back from the
 // pack when the song is opened; an export reads them itself (library-read). `hash` is of the map's content, so the merge still tells two maps apart.
 // The stubs and hashes are made in Rust (libraryRules.js: `slimSummary`, `syncKeys`).
-import { bytesSource, openMpak } from '../mpak/core/index.js';
+import { bytesSource, packSummary } from '../mpak/pack.js';
 import { libraryRule } from './libraryRules.js';
 import { storeSource } from './packStore.js';
 
 const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
-const pickObj = (o, keys) => Object.fromEntries(keys.filter((k) => o && o[k] !== undefined).map((k) => [k, o[k]]));
 
 export const isSyncStub = (data) => isObj(data) && data.stub === 1;
 
 /** The summary of an open-able pack as the merge reads it (library-read's `read_pack_summary`), or null. */
 export async function readPackSummary(source) {
     try {
-        const opened = await openMpak(source);
-        const m = opened.manifest;
-        if (!m || typeof m !== 'object') return null;
-        const warnings = [...(opened.warnings || [])];
-        const scores = (Array.isArray(m.scores) ? m.scores : []).filter((t) => t && typeof t === 'object').map((t) => ({
-            ...pickObj(t, ['id', 'sha256', 'format', 'path', 'externalPath', 'size', 'label', 'startPage', 'endPage']),
-            alternates: (Array.isArray(t.alternates) ? t.alternates : []).filter((a) => a && typeof a === 'object').map((a) => pickObj(a, ['id', 'sha256', 'format'])),
-        }));
-        const flat = [];
-        for (const r of Array.isArray(m.recordings) ? m.recordings : []) {
-            if (!r || typeof r !== 'object') continue;
-            if (Array.isArray(r.stems) && r.stems.length) {
-                const { stems, ...parent } = r;
-                flat.push(parent, ...stems.map((s) => (s && typeof s === 'object' ? { ...s, role: 'stem', stemOf: r.id } : s)));
-            } else flat.push(r);
-        }
-        const recordings = [];
-        for (const r of flat) {
-            if (!r || typeof r !== 'object') continue;
-            const sync = {};
-            if (r.sync && typeof r.sync === 'object') {
-                for (const [scoreId, syncPath] of Object.entries(r.sync)) {
-                    try {
-                        const doc = JSON.parse(new TextDecoder().decode(await opened.file(syncPath)));
-                        if (doc && typeof doc === 'object') sync[scoreId] = doc;
-                    } catch (err) { warnings.push(`${syncPath}: ${err?.message || err}`); }
-                }
-            }
-            recordings.push({ ...pickObj(r, ['id', 'role', 'label', 'stems', 'stem', 'stemOf', 'stemsComplete', 'syncFrom', 'syncOffsetMs']), sources: Array.isArray(r.sources) ? r.sources : [], sync });
-        }
-        const summary = { id: m.id ?? null };
-        for (const k of ['title', 'artist']) if (m.song?.[k] !== undefined) summary[k] = m.song[k];
-        return { ...summary, scores, recordings, warnings };
+        return await packSummary(source);
     } catch { return null; }
 }
 

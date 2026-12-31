@@ -7,7 +7,7 @@ import { createTestFolderLibrary as createFolderLibrary } from './storage/native
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { saveBookJson, newBookJson } from '../src/storage/bookJson.js';
-import { sha256 } from '../src/mpak/core/index.js';
+import { sha256 } from '../src/utils/sha256.js';
 import { isLibraryPath, pathLibrary, resolveByPath, fileForPath, tagsFromView } from '../src/folderLibraryPath.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off

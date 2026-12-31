@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, transform } from 'esbuild';
 import { DEFAULT_CHANNEL, resolveChannel } from '../channels.mjs';
+import { buildPackWasm } from './build-pack-wasm.mjs';
 import { buildScanic } from './build-scanic.mjs';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -219,6 +220,8 @@ async function bundleAndroidFs() {
 }
 
 try {
+  // The .mpak code, from the Rust into src/mpak/pack.wasm, which the copy below takes. The server image builds it in a stage of its own.
+  if (!process.env.MAJESTICTAB_PACK_WASM_PREBUILT) await buildPackWasm();
   await rm(frontendDir, { recursive: true, force: true });
   await cp(sourceDir, frontendDir, { recursive: true });
   await writeBuildInfo();

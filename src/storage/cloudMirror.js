@@ -6,7 +6,8 @@
 // A server whose versions are SHA-256 fingerprints spares the reader the scores: the file list carries them as `sha256`.
 // The reader normally takes scores' hashes and packs' contents from song.json's index. For a file the index does not
 // cover, the copy holds a stand-in: the score itself, or a pack of only the manifest and sync files.
-import { openMpak, zipParts, concatParts, sha256 } from '../mpak/core/index.js';
+import { openMpak, zipParts, concatParts } from '../mpak/pack.js';
+import { sha256 } from '../utils/sha256.js';
 import { updateBookJson, putBookIndex, unindexedPdfs } from './bookJson.js';
 import { storeSource } from './packStore.js';
 import { pool } from './contract.js';

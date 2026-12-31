@@ -102,7 +102,7 @@ To self-host MajesticTab as a web service, for example on a home server or NAS, 
 
 ## Running from source
 
-For basic local testing, the frontend in `src/` runs in a browser with no build step. It has only part of the app: there is no library, and features that live in the native code do not work.
+For basic local testing, the frontend in `src/` runs in a browser. It needs Node.js and Rust, to build the `.mpak` code to WebAssembly (`run_web.sh` does that). It has only part of the app: there is no library, and features that live in the native code do not work.
 
 ```bash
 ./run_web.sh

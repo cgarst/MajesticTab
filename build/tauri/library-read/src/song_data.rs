@@ -4,8 +4,8 @@
 
 use crate::fail::Fail;
 use crate::hash::sha256_hex;
-use crate::jsval::{is_num, truthy};
-use crate::mpak::{open_mpak, read_pack_summary};
+use crate::jsval::truthy;
+use crate::mpak::{open_mpak, place_times, read_pack_summary};
 use crate::source::{Entry, Source};
 use crate::zip::{check_entry_name, read_directory, read_entry, FileSource};
 use serde::Deserialize;
@@ -170,37 +170,14 @@ pub struct PlayedBar {
 /// score sha256 -> its played bars
 pub type PlayedBars = HashMap<String, Vec<PlayedBar>>;
 
-pub(crate) fn is_bar_times(data: &Value) -> bool {
-    data.get("anchorType").and_then(Value::as_str) == Some("bar") && is_num(data.get("points").and_then(|p| p.get(0)))
-}
-
-/// `placeBarTimeSync`: the list of bar times on the played bars, or None when it does not fit them.
+/// A list of bar times on the played bars (`place_times`), or None when it does not fit them. A format whose repeats the spec does not
+/// define takes none when the score has repeats.
 pub(crate) fn place_bar_times(data: &Value, format: &str, played: &[PlayedBar]) -> Option<Value> {
     let gp = matches!(format, "gp3" | "gp4" | "gp5" | "gp" | "gpx");
     if !gp && played.iter().any(|b| b.occurrence.unwrap_or(0) > 0) {
         return None;
     }
-    let times = data.get("points")?.as_array()?;
-    if played.is_empty() || times.len() > played.len() {
-        return None;
-    }
-    let offset = data.get("offsetMs").and_then(Value::as_f64).unwrap_or(0.0);
-    let points: Vec<Value> = times
-        .iter()
-        .zip(played)
-        .filter_map(|(t, bar)| {
-            // a time that is not a number is kept as null, for the check of the sync file to refuse
-            let ms = t.as_f64().map(|t| (t * 1000.0 + 0.5).floor() + offset);
-            if ms.is_some_and(|ms| ms < 0.0) {
-                return None;
-            }
-            Some(json!({ "timeMs": ms.map(|ms| ms as i64), "bar": bar.bar_index, "occurrence": bar.occurrence.unwrap_or(0), "pos": 0 }))
-        })
-        .collect();
-    let mut out = data.as_object()?.clone();
-    out.shift_remove("offsetMs");
-    out.insert("points".into(), Value::Array(points));
-    Some(Value::Object(out))
+    place_times(data, &played.iter().map(|b| (b.bar_index, b.occurrence.unwrap_or(0))).collect::<Vec<_>>())
 }
 
 // ---- the song's rig (MusicPackSpec section 15)

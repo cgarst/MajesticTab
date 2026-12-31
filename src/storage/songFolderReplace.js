@@ -4,7 +4,7 @@
 // Pure with respect to the app: works on any store of contract.js.
 import { ConflictError } from './contract.js';
 import { readSongJson, updateSongJson } from './songJson.js';
-import { sha256 } from '../mpak/core/index.js';
+import { sha256 } from '../utils/sha256.js';
 
 const toBytes = (d) => (d instanceof Uint8Array ? d : new Uint8Array(d));
 

@@ -1,5 +1,6 @@
 // The runtime merge (build/tauri/library-read/src/merge.rs) over memoryStore, run through library-read-cli: hand-dropped folders, packs read by
 // range, loose files, song.json and sync/.
+import './helpers/packWasm.mjs';   // builds and loads the .mpak code
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from './helpers/memoryStore.js';
@@ -11,7 +12,8 @@ import { isSyncStub } from '../src/storage/packSyncs.js';
 const slimSummary = (summary) => libraryRule('slimSummary', { summary });
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { newBookJson, saveBookJson } from '../src/storage/bookJson.js';
-import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
+import { buildMpak, concatParts } from '../src/mpak/pack.js';
+import { sha256 } from '../src/utils/sha256.js';
 
 const enc = new TextEncoder();
 const u8 = (s) => (typeof s === 'string' ? enc.encode(s) : s);

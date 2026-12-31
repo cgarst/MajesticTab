@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson, readSongJson } from '../src/storage/songJson.js';
-import { sha256 } from '../src/mpak/core/index.js';
+import { sha256 } from '../src/utils/sha256.js';
 import { fileForPath } from '../src/folderLibraryPath.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 

@@ -9,7 +9,7 @@
 //
 // Backups from before the folder library (one JSON document, or a ZIP of packs at version 3) are refused.
 // backup.json still carries an empty `library` document and `packs` list: v1.2.11 and v1.2.12 require them.
-import { zipParts, readDirectory, readEntry, entryStream, MpakError, LIMITS } from '../mpak/core/index.js';
+import { zipParts, readDirectory, readEntry, entryStream, MpakError } from '../mpak/pack.js';
 import { chunksOf } from './streamFiles.js';
 import { PROFILE_FORMAT } from './libraryDocs.js';
 
@@ -19,7 +19,7 @@ export const OLD_BACKUP_MESSAGE = 'This backup was made by an older version of M
 export const BACKUP_HEADER = 'backup.json';
 export const BACKUP_MEDIA_TYPE = 'application/zip';
 // A library can hold thousands of songs, far past what one pack may; the ratio limit guards bombs inside packs, not the header
-const BACKUP_LIMITS = { ...LIMITS, maxEntries: 500000, maxRatio: 100000, maxDirectory: 256 << 20 };
+const BACKUP_LIMITS = { maxEntries: 500000, maxRatio: 100000, maxDirectory: 256 << 20 };
 const CHUNK = 1 << 20;
 const enc = new TextEncoder();
 const dec = new TextDecoder('utf-8', { fatal: true });

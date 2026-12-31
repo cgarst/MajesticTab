@@ -1,5 +1,6 @@
 // A server library read the way the app reads it: the pretend server, the local copy (storage/cloudMirror.js) and the
 // native reader (library-read-cli).
+import './helpers/packWasm.mjs';   // builds and loads the .mpak code
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,7 +16,8 @@ import { pin } from '../src/storage/libraryRecords.js';
 import { newSongJson } from '../src/storage/songJson.js';
 import { prepareMirror, savedMirror, savedCopy } from '../src/storage/cloudMirror.js';
 import { createFolderLibrary } from '../src/folderLibrary.js';
-import { zipParts, concatParts, sha256 } from '../src/mpak/core/index.js';
+import { zipParts, concatParts } from '../src/mpak/pack.js';
+import { sha256 } from '../src/utils/sha256.js';
 
 const u8 = (s) => new TextEncoder().encode(s);
 

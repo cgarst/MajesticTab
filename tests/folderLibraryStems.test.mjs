@@ -9,7 +9,7 @@ import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { createMemoryStore } from './helpers/memoryStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { writeStemGroup } from '../src/folderLibraryWrite.js';
-import { sha256 } from '../src/mpak/core/index.js';
+import { sha256 } from '../src/utils/sha256.js';
 import { pathPlayerKey, keyStorage, forgetPathContexts, pathAddStems, pathAudioFile, pathAudioList, pathCtxOf, pathWritesDone, setDeviceLocalStorage, stemsNotAdded, pathSaveAudio, commitMapping, mappingRecord } from '../src/folderLibraryPlayer.js';
 import { PARTS, splittable, splitRecording } from '../src/audioSync/stemSplit.js';
 import { listRecordingMeta } from '../src/audioSync/recordingMeta.js';

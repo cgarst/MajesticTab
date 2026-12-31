@@ -29,7 +29,7 @@ import { packAdds, describeAdds } from './packContribution.js';
 import { libraryHashes, libraryPacks, packFolderOf, songHolds, changedTab, changedPack } from './dedupe.js';
 import { getFolderLibrary } from '../folderLibraryPath.js';
 import { customFoldersList } from '../pathMoveDialog.js';
-import { sha256 } from '../mpak/core/index.js';
+import { sha256 } from '../utils/sha256.js';
 
 const folderLib = async () => { const { getFolderLibrary } = await import('../folderLibraryPath.js'); const lib = getFolderLibrary(); return lib?.enabled ? lib : null; };
 async function librarySongs() {

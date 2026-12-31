@@ -1,10 +1,11 @@
 // Run with: node --test tests/storageStreamFiles.test.mjs
+import './helpers/packWasm.mjs';   // builds and loads the .mpak code
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from './helpers/memoryStore.js';
 import { chunksOf, tee, hashStored, hashChunks } from '../src/storage/streamFiles.js';
 import { createSha256 } from '../src/storage/sha256Stream.js';
-import { sha256 } from '../src/mpak/core/index.js';
+import { sha256 } from '../src/utils/sha256.js';
 import { writeBackup, openBackup, blobSource } from '../src/storage/mtbackup.js';
 import { emptyLibraryDoc, toProfileDoc } from '../src/storage/libraryDocs.js';
 

@@ -1,4 +1,5 @@
 // Run with: node --test tests/audioSync/mpak.test.mjs
+import '../helpers/packWasm.mjs';   // builds and loads the .mpak code
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -266,9 +267,9 @@ const {
 const {
     MEDIA_TYPE,
     MpakError,
-    sha256,
     buildMpak: coreBuildMpak,
-} = await import('../../src/mpak/core/index.js');
+} = await import('../../src/mpak/pack.js');
+const { sha256 } = await import('../../src/utils/sha256.js');
 
 const { scoreSyncKey, legacyScoreSyncKey } = await import('../../src/audioSync/anchors.js');
 const { saveAudioFile, getAudioFile, getAudioMeta, linkAudioFile } = await import('../../src/audioSync/audioFileStore.js');

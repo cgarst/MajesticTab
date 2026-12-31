@@ -1,6 +1,7 @@
 // Run with: node --test tests/nativeExport.test.mjs
 // The native bulk export (build/tauri/library-read, through library-read-cli): what a pack holds, driven through runPackExport as the app
 // drives it, and each song again through Export as .mpak (src/songExport.js). Every expectation is written out here.
+import './helpers/packWasm.mjs';   // builds and loads the .mpak code
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,7 +13,8 @@ import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { isSyncStub } from '../src/storage/packSyncs.js';
 import { libraryRule } from '../src/storage/libraryRules.js';
 import { writeRigFile } from '../src/rig/rigFile.js';
-import { openMpak, buildMpak, concatParts, sha256, bytesSource, readDirectory, readEntry, derivedPackId } from '../src/mpak/core/index.js';
+import { openMpak, buildMpak, concatParts, bytesSource, readDirectory, readEntry, derivedPackId } from '../src/mpak/pack.js';
+import { sha256 } from '../src/utils/sha256.js';
 import { runPackExport } from '../src/bulkExport/bulkExportTree.js';
 import { exportSong, exportEachSong } from '../src/songExport.js';
 import { newBookJson, saveBookJson } from '../src/storage/bookJson.js';

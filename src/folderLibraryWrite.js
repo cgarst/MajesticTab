@@ -10,7 +10,7 @@
 import { ConflictError, readText, writeText } from './storage/contract.js';
 import { updateSongJson, stableStringify } from './storage/songJson.js';
 import { cleanLayoutName, uniqueName, foldName } from './storage/layoutNames.js';
-import { sha256 } from './mpak/core/index.js';
+import { sha256 } from './utils/sha256.js';
 import { saveStemsJson, newStemsJson } from './storage/stemsJson.js';
 import { isTextTabId } from './storage/songView.js';
 import { libraryRule } from './storage/libraryRules.js';

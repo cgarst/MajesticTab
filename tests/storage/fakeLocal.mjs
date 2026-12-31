@@ -1,6 +1,8 @@
 // tests/storage/fakeLocal.mjs
 // A fake of this device for the pack sync tests: songs with scores (and optionally audio), soundfonts, records, settings.
-import { buildMpak, concatParts, sha256 } from '../../src/mpak/core/index.js';
+import '../helpers/packWasm.mjs';   // builds and loads the .mpak code
+import { buildMpak, concatParts } from '../../src/mpak/pack.js';
+import { sha256 } from '../../src/utils/sha256.js';
 import { REMOTE_ONLY_FP } from '../../src/storage/packSync.js';
 
 const enc = new TextEncoder();
@@ -53,7 +55,7 @@ export function fakeLocal() {
             }
             const zipped = await concatParts((await buildMpak(manifest, files)).parts);
             // directory form: the manifest as written plus the files
-            const { readDirectory, readEntry, bytesSource } = await import('../../src/mpak/core/index.js');
+            const { readDirectory, readEntry, bytesSource } = await import('../../src/mpak/pack.js');
             const src = bytesSource(zipped);
             const map = new Map();
             for (const e of await readDirectory(src)) map.set(e.name, await readEntry(src, e, {}));

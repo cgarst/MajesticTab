@@ -11,7 +11,7 @@ import { cleanLayoutName, uniqueName, foldName, RESERVED_IN_SONG } from './layou
 import { updateSongJson } from './songJson.js';
 import { readBookJson, updateBookJson, putBookIndex } from './bookJson.js';
 import { songFolderFor } from './songFolderAdd.js';
-import { sha256 } from '../mpak/core/index.js';
+import { sha256 } from '../utils/sha256.js';
 
 const text = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim());
 const toBytes = (d) => (d instanceof Uint8Array ? d : new Uint8Array(d));

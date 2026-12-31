@@ -13,7 +13,7 @@ import { isSyncStub } from './storage/packSyncs.js';
 import { SLOTS, partOfRole } from './audioSync/slots.js';
 import { pathLibrary, getFolderLibrary, isLibraryPath } from './folderLibraryPath.js';
 import { syncFor } from './storage/songView.js';
-import { isBarTimes } from './mpak/core/index.js';
+import { isBarTimes } from './mpak/pack.js';
 import { resolveCachedBarTimeSync } from './storage/barTimeSyncs.js';
 import { showToast } from './utils/toast.js';
 import { getInstrumentMode } from './utils/tuningUtils.js';
@@ -393,7 +393,7 @@ async function readPathAudio(id, { openPack }) {
                 } else {
                     const source = await ctx.lib.fileSource?.(packPath);
                     if (!source) continue;
-                    const open = openPack || (await import('./mpak/core/index.js')).openMpak;
+                    const open = openPack || (await import('./mpak/pack.js')).openMpak;
                     packPromise = open(source);
                     if (!openPack) packOpenCache.set(packPath, { at: Date.now(), promise: packPromise });
                 }

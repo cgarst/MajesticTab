@@ -9,7 +9,7 @@
 // one full listing. The tree is read only except `writeMapping` and `setSelected` (wiring step 3: a path song's mappings and chosen recordings, to this library's own store only).
 import { readSongRig, SONG_RIG_FILE } from './rig/rigFile.js';
 import { readBookJson, updateBookJson, putBookIndex, unindexedPdfs } from './storage/bookJson.js';
-import { sha256 } from './mpak/core/index.js';
+import { sha256 } from './utils/sha256.js';
 import { startBackgroundTask } from './utils/backgroundTask.js';
 import { libraryCounts, libraryUsage } from './folderLibraryUsage.js';
 import { libraryHere } from './libraryHere.js';

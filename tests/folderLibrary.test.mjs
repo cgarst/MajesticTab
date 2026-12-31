@@ -1,5 +1,6 @@
 // Run with: node --test tests/folderLibrary.test.mjs
 // src/folderLibrary.js on the fake IndexedDB (tests/storage/fakeIndexedDb.mjs). Not run in a browser.
+import './helpers/packWasm.mjs';   // builds and loads the .mpak code
 import { libraryRule } from '../src/storage/libraryRules.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +11,8 @@ import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { saveBookJson, newBookJson } from '../src/storage/bookJson.js';
-import { sha256, openMpak, bytesSource } from '../src/mpak/core/index.js';
+import { openMpak, bytesSource } from '../src/mpak/pack.js';
+import { sha256 } from '../src/utils/sha256.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 
 const u8 = (s) => new TextEncoder().encode(s);

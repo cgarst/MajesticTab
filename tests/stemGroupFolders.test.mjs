@@ -6,7 +6,7 @@ import { readStoreViews } from './storage/nativeReadHarness.mjs';
 import { scanUpkeep } from '../src/storage/upkeepScan.js';
 import { classifyUnmapped } from '../src/storage/unmappedFiles.js';
 import { newSongJson, saveSongJson } from '../src/storage/songJson.js';
-import { sha256 } from '../src/mpak/core/index.js';
+import { sha256 } from '../src/utils/sha256.js';
 
 const enc = new TextEncoder();
 const u8 = (s) => (typeof s === 'string' ? enc.encode(s) : s);

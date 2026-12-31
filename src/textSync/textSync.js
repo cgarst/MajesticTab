@@ -24,7 +24,7 @@ import { midiSynthActive } from '../classtab/midiSynth.js';
 import { loadRecord, saveRecord, isSyncSharedFromOriginal, setSyncSharedFromOriginal } from '../audioSync/syncStore.js';
 import { pdfPlayheadAt, hasPositions, rowSpans, playheadBox } from '../audioSync/pdfPosition.js';
 import { unitsToPoints, pointsToUnits, scoreSyncKey, legacyScoreSyncKey, textBlocksOf, claimLegacyRecord } from '../audioSync/anchors.js';
-import { sha256 } from '../mpak/core/index.js';
+import { sha256 } from '../utils/sha256.js';
 import { getScrubState, applyScrubValue } from '../utils/pageScrubber.js';
 import { attachPillCursor } from '../utils/readerCursorShape.js';
 import { makeId } from '../audioSync/syncEdit.js';

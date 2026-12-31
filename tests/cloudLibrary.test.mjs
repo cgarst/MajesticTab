@@ -1,4 +1,5 @@
 // The cloud library: the Google Drive server over a pretend Drive, reached through the app's client store.
+import './helpers/packWasm.mjs';   // builds and loads the .mpak code
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runConformance } from './storage/conformance.mjs';
@@ -7,7 +8,8 @@ import { createServerStore } from './storage/nativeServerHarness.mjs';
 import { ConflictError, BadPathError } from '../src/storage/contract.js';
 import { withMediaCache } from '../src/storage/mediaCache.js';
 import { storeSource } from '../src/storage/packStore.js';
-import { openMpak, zipParts, concatParts, sha256 } from '../src/mpak/core/index.js';
+import { openMpak, zipParts, concatParts } from '../src/mpak/pack.js';
+import { sha256 } from '../src/utils/sha256.js';
 
 // small limits, so that reads come in pieces, large writes are uploads and listings have pages
 const SMALL = { readBytes: 256 * 1024, writeBytes: 512 * 1024, partBytes: 256 * 1024, pageFiles: 3 };

@@ -1,6 +1,6 @@
-//! ZIP reader for .mpak files: a port of src/mpak/core/zip.js (reader half). Reads the end of the archive, the central directory and
-//! the 30 bytes at each entry's local header, and an entry only when asked. Stored and Deflate, ZIP64, no encryption. Error texts are the
-//! JavaScript ones (`MpakError` messages) because the page shows them in a song's problems.
+//! ZIP reader for .mpak files (SPEC.md sections 3 and 12), used natively and, built as WebAssembly, by the page (wasm.rs). Reads the end
+//! of the archive, the central directory and the 30 bytes at each entry's local header, and an entry only when asked. Stored and Deflate,
+//! ZIP64, no encryption. The error texts are shown to people.
 
 use crate::fail::{msg, R};
 use crc32fast::Hasher;
@@ -21,11 +21,35 @@ const SIG_Z64_EOCD: u32 = 0x06064b50;
 const U32: u64 = 0xffff_ffff;
 const MAX_SAFE: u64 = (1 << 53) - 1;
 
-/// Something a range of bytes can be read from: a file on disk, or (Android, stage 3) a file behind a content provider.
+/// What a reader accepts of an archive. A library backup (storage/mtbackup.js) has many more entries than a pack.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    pub max_entries: u64,
+    pub max_ratio: u64,
+    pub max_manifest: u64,
+    pub max_sync: u64,
+    pub max_directory: u64,
+}
+
+pub const LIMITS: Limits = Limits { max_entries: MAX_ENTRIES, max_ratio: MAX_RATIO, max_manifest: MAX_MANIFEST, max_sync: MAX_SYNC, max_directory: MAX_DIRECTORY };
+
+/// Something a range of bytes can be read from: a file on disk, a file behind a content provider, or (wasm.rs) ranges the page reads.
 pub trait ByteSource {
     fn size(&self) -> u64;
     fn read(&mut self, start: u64, end: u64) -> std::io::Result<Vec<u8>>;
+    /// Says which ranges are read next, so a source that is far away can ask for them together.
+    fn prefetch(&mut self, _ranges: &[(u64, u64)]) {}
 }
+
+/// A source's own failure, whose text is shown as it is.
+#[derive(Debug)]
+pub struct SourceError(pub String);
+impl std::fmt::Display for SourceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for SourceError {}
 
 pub struct FileSource {
     file: File,
@@ -56,6 +80,7 @@ fn read_exact<S: ByteSource>(source: &mut S, start: u64, end: u64) -> R<Vec<u8>>
     match source.read(start, end) {
         Ok(v) if v.len() as u64 == end - start => Ok(v),
         Ok(v) => msg(format!("short read at {start}: wanted {} bytes, got {}", end - start, v.len())),
+        Err(e) if e.get_ref().is_some_and(|i| i.is::<SourceError>()) => msg(e.to_string()),
         Err(e) => msg(format!("read at {start}: {e}")),
     }
 }
@@ -106,8 +131,13 @@ pub fn check_entry_name(name: &str) -> R<()> {
     Ok(())
 }
 
-/// Parses the central directory of the archive in `source`.
+/// Parses the central directory of the archive in `source`. Reads the end of the archive, the directory, and 30 bytes at each entry's
+/// local header, and nothing else.
 pub fn read_directory<S: ByteSource>(source: &mut S) -> R<Vec<ZipEntry>> {
+    read_directory_with(source, &LIMITS)
+}
+
+pub fn read_directory_with<S: ByteSource>(source: &mut S, limits: &Limits) -> R<Vec<ZipEntry>> {
     let size = source.size();
     if size < 22 {
         return msg("not a zip archive (too small)");
@@ -143,17 +173,17 @@ pub fn read_directory<S: ByteSource>(source: &mut S) -> R<Vec<ZipEntry>> {
         cd_size = big(&zb, 40)?;
         cd_off = big(&zb, 48)?;
     }
-    if count > MAX_ENTRIES {
+    if count > limits.max_entries {
         return msg(format!("too many entries ({count})"));
     }
-    if cd_size > MAX_DIRECTORY {
+    if cd_size > limits.max_directory {
         return msg("central directory too large");
     }
     if cd_off + cd_size > size {
         return msg("central directory out of range");
     }
     let cd = read_exact(source, cd_off, cd_off + cd_size)?;
-    let mut entries: Vec<ZipEntry> = Vec::new();
+    let mut listed: Vec<ZipEntry> = Vec::new();
     let mut p = 0usize;
     for _ in 0..count {
         if p + 46 > cd.len() || u32_at(&cd, p) != SIG_CEN {
@@ -172,7 +202,8 @@ pub fn read_directory<S: ByteSource>(source: &mut S) -> R<Vec<ZipEntry>> {
             return msg("bad central directory entry");
         }
         let Ok(name) = std::str::from_utf8(&cd[p + 46..p + 46 + nlen]) else { return msg("entry name is not UTF-8") };
-        let name = name.to_string();
+        // a byte order mark at the start of a name is not part of it (the page's decoder drops one)
+        let name = name.strip_prefix('\u{feff}').unwrap_or(name).to_string();
         if flags & 1 != 0 {
             return msg(format!("encrypted entry: {name}"));
         }
@@ -206,17 +237,21 @@ pub fn read_directory<S: ByteSource>(source: &mut S) -> R<Vec<ZipEntry>> {
         if offset + 30 > size {
             return msg(format!("bad local header: {name}"));
         }
-        let lh = read_exact(source, offset, offset + 30)?;
-        if u32_at(&lh, 0) != SIG_LOCAL {
-            return msg(format!("bad local header: {name}"));
-        }
-        let local_extra = u16_at(&lh, 28) as u64;
-        let data_start = offset + 30 + u16_at(&lh, 26) as u64 + local_extra;
-        if data_start + csize > size {
-            return msg(format!("entry data out of range: {name}"));
-        }
-        entries.push(ZipEntry { name, method, crc, csize, usize: usize_, offset, data_start });
+        listed.push(ZipEntry { name, method, crc, csize, usize: usize_, offset, data_start: 0 });
         p += 46 + nlen + xlen + clen;
+    }
+    // the local headers are asked for together
+    source.prefetch(&listed.iter().map(|e| (e.offset, e.offset + 30)).collect::<Vec<_>>());
+    let mut entries = listed;
+    for e in &mut entries {
+        let lh = read_exact(source, e.offset, e.offset + 30)?;
+        if u32_at(&lh, 0) != SIG_LOCAL {
+            return msg(format!("bad local header: {}", e.name));
+        }
+        e.data_start = e.offset + 30 + u16_at(&lh, 26) as u64 + u16_at(&lh, 28) as u64;
+        if e.data_start + e.csize > size {
+            return msg(format!("entry data out of range: {}", e.name));
+        }
     }
     let mut seen = std::collections::HashSet::new();
     for e in &entries {
@@ -234,33 +269,110 @@ pub fn read_directory<S: ByteSource>(source: &mut S) -> R<Vec<ZipEntry>> {
     Ok(entries)
 }
 
+/// One entry's bytes as they come out of the archive, in pieces: inflates them, and checks the ratio cap as it goes and the size and
+/// CRC-32 at the end. The page streams a large entry through this, and `read_entry` uses it for a whole one.
+pub struct Decoder {
+    name: String,
+    usize: u64,
+    crc: u32,
+    cap: u64,
+    total: u64,
+    hasher: Hasher,
+    inflate: Option<flate2::Decompress>,
+    ended: bool,
+}
+
+impl Decoder {
+    /// `max_size` is what the caller takes of the entry; deflate output is also capped by the ratio.
+    pub fn new(e: &ZipEntry, max_size: u64, limits: &Limits) -> R<Decoder> {
+        if e.usize > max_size {
+            return msg(format!("entry too large: {}", e.name));
+        }
+        Ok(Decoder {
+            name: e.name.clone(),
+            usize: e.usize,
+            crc: e.crc,
+            cap: max_size.min(1024.max(e.csize.saturating_mul(limits.max_ratio))),
+            total: 0,
+            hasher: Hasher::new(),
+            inflate: (e.method != 0).then(|| flate2::Decompress::new(false)),
+            ended: false,
+        })
+    }
+
+    /// True for a Stored entry, whose output is its input.
+    pub fn stored(&self) -> bool {
+        self.inflate.is_none()
+    }
+
+    fn count(&mut self, chunk: &[u8]) {
+        self.total += chunk.len() as u64;
+        self.hasher.update(chunk);
+    }
+
+    /// Takes the next piece of the entry's data. What it inflates to is added to `out`; a Stored entry's piece is only counted.
+    pub fn push(&mut self, mut input: &[u8], out: &mut Vec<u8>) -> R<()> {
+        if self.inflate.is_none() {
+            self.count(input);
+            return Ok(());
+        }
+        let cannot = |name: &str, why: &str| msg(format!("cannot inflate {name}: {why}"));
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            if self.ended {
+                return if input.is_empty() { Ok(()) } else { cannot(&self.name, "data after the end of the compressed stream") };
+            }
+            let inflate = self.inflate.as_mut().unwrap();
+            let (before_in, before_out) = (inflate.total_in(), inflate.total_out());
+            let status = match inflate.decompress(input, &mut buf, flate2::FlushDecompress::None) {
+                Ok(status) => status,
+                Err(e) => return cannot(&self.name, &e.to_string()),
+            };
+            let used = (inflate.total_in() - before_in) as usize;
+            let made = (inflate.total_out() - before_out) as usize;
+            input = &input[used..];
+            self.count(&buf[..made]);
+            if self.total > self.cap {
+                return msg(format!("entry exceeds size or ratio limit: {}", self.name));
+            }
+            out.extend_from_slice(&buf[..made]);
+            self.ended = matches!(status, flate2::Status::StreamEnd);
+            if !self.ended && input.is_empty() && made < buf.len() {
+                return Ok(());
+            }
+            if !self.ended && used == 0 && made == 0 {
+                return cannot(&self.name, "corrupt compressed data");
+            }
+        }
+    }
+
+    pub fn finish(self) -> R<()> {
+        if self.inflate.is_some() && !self.ended {
+            return msg(format!("cannot inflate {}: the compressed data ends early", self.name));
+        }
+        if self.total != self.usize {
+            return msg(format!("size mismatch: {}", self.name));
+        }
+        if self.hasher.finalize() != self.crc {
+            return msg(format!("crc mismatch: {}", self.name));
+        }
+        Ok(())
+    }
+}
+
 /// Reads one entry whole and checks its size and CRC-32. `max_size` caps the output; deflate output is also capped by the ratio.
 pub fn read_entry<S: ByteSource>(source: &mut S, e: &ZipEntry, max_size: u64) -> R<Vec<u8>> {
-    if e.usize > max_size {
-        return msg(format!("entry too large: {}", e.name));
-    }
+    read_entry_with(source, e, max_size, &LIMITS)
+}
+
+pub fn read_entry_with<S: ByteSource>(source: &mut S, e: &ZipEntry, max_size: u64, limits: &Limits) -> R<Vec<u8>> {
+    let mut decoder = Decoder::new(e, max_size, limits)?;
     let raw = read_exact(source, e.data_start, e.data_start + e.csize)?;
-    let out = if e.method == 0 {
-        raw
-    } else {
-        let cap = max_size.min(1024.max(e.csize.saturating_mul(MAX_RATIO)));
-        let mut out = Vec::new();
-        let mut decoder = flate2::read::DeflateDecoder::new(&raw[..]).take(cap + 1);
-        if let Err(err) = decoder.read_to_end(&mut out) {
-            return msg(format!("cannot inflate {}: {err}", e.name));
-        }
-        if out.len() as u64 > cap {
-            return msg(format!("entry exceeds size or ratio limit: {}", e.name));
-        }
-        out
-    };
-    if out.len() as u64 != e.usize {
-        return msg(format!("size mismatch: {}", e.name));
+    let mut out = Vec::new();
+    decoder.push(&raw, &mut out)?;
+    if decoder.stored() {
+        out = raw;
     }
-    let mut h = Hasher::new();
-    h.update(&out);
-    if h.finalize() != e.crc {
-        return msg(format!("crc mismatch: {}", e.name));
-    }
+    decoder.finish()?;
     Ok(out)
 }

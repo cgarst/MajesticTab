@@ -209,5 +209,5 @@ export async function folderBookPdfSha(tab, lib = getFolderLibrary()) {
     if (tab?.pdfSha) return tab.pdfSha;
     if (!tab?.folderBookPath || !lib?.enabled) return null;
     const bytes = await lib.readFile(`${tab.folderBookPath}/${tab.id}`);
-    return bytes ? (await import('./mpak/core/index.js')).sha256(bytes) : null;
+    return bytes ? (await import('./utils/sha256.js')).sha256(bytes) : null;
 }

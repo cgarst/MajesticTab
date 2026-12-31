@@ -7,7 +7,7 @@ import { createTestFolderLibrary as createFolderLibrary } from './storage/native
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson, readSongJson } from '../src/storage/songJson.js';
 import { readIgnored } from '../src/storage/libraryRecords.js';
-import { sha256 } from '../src/mpak/core/index.js';
+import { sha256 } from '../src/utils/sha256.js';
 import { createMemoryStore } from './helpers/memoryStore.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 

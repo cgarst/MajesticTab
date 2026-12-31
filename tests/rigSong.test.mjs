@@ -1,8 +1,9 @@
 // A song's rig in the real folder library: it is not an unmapped file, it goes into the song's pack, and it can be left out.
+import './helpers/packWasm.mjs';   // builds and loads the .mpak code
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestFolderLibrary, inExportApp } from './storage/nativeReadHarness.mjs';
-import { openMpak, bytesSource } from '../src/mpak/core/index.js';
+import { openMpak, bytesSource } from '../src/mpak/pack.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { writeRigFile, bundleOfRig } from '../src/rig/rigFile.js';

@@ -1,6 +1,7 @@
 // tests/storage/nativeReadHarness.mjs
 // Runs library-read-cli over any JS FileStore (memory or fake IndexedDB) so Node tests exercise the real Rust
 // reconcile + gather + merge without keeping a duplicate JS library reader in src/.
+import '../helpers/packWasm.mjs';   // builds and loads the .mpak code
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';

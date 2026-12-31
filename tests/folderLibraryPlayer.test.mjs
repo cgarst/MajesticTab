@@ -1,12 +1,14 @@
 // Run with: node --test tests/folderLibraryPlayer.test.mjs
 // Wiring step 3: the player reads and writes a path song's mappings, recordings and chosen recordings through the folder library.
 // Fake IndexedDB, injected library and storage; nothing runs in a browser (the player, the sheets and the audio panel are not importable in node).
+import './helpers/packWasm.mjs';   // builds and loads the .mpak code
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
-import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
+import { buildMpak, concatParts } from '../src/mpak/pack.js';
+import { sha256 } from '../src/utils/sha256.js';
 import { pathPlayerKey, keyStorage, forgetPathContexts, pathWritesDone, pathAudioFile, pathAudioList, makePathKey, pathVideos, pathMoveVideo, pathRemoveVideo, pathRemoveAudio, setWriteFailureNotifier } from '../src/folderLibraryPlayer.js';
 import { listRecordingMeta } from '../src/audioSync/recordingMeta.js';
 import { loadRecord, listRecords, listOwnRecords, saveRecord, deleteRecord, loadRestorePoint } from '../src/audioSync/syncStore.js';

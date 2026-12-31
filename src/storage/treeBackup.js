@@ -15,7 +15,7 @@
 import { checkStorePath, ConflictError, NotFoundError, writeChunks } from './contract.js';
 import { createSha256 } from './sha256Stream.js';
 import { tee, hashStored } from './streamFiles.js';
-import { sha256 } from '../mpak/core/index.js';
+import { sha256 } from '../utils/sha256.js';
 import { LIBRARY_DIR } from './libraryRecords.js';
 import { isInvisibleFile, foldName } from './layoutNames.js';
 

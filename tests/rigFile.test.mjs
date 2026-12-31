@@ -1,7 +1,9 @@
+import './helpers/packWasm.mjs';   // builds and loads the .mpak code
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bundleOfRig, writeRigFile, readRigFile, readSongRig, fromSpecRig, addToPack, toneChangesOf, withToneChanges } from '../src/rig/rigFile.js';
-import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
+import { buildMpak, concatParts } from '../src/mpak/pack.js';
+import { sha256 } from '../src/utils/sha256.js';
 
 const preset = (name, over = {}) => ({ name, nam: '', gate_db: -60, input_db: 0, level_db: 0, pre: [], post: [], ...over });
 const rig = {

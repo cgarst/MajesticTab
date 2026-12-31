@@ -9,6 +9,9 @@
 /build/tauri/src-tauri/target/
 /build/tauri/target/
 /build/tauri/library-read/target/
+# Built from build/tauri/library-read by build/tauri/build-pack-wasm.mjs
+/src/mpak/pack.wasm
+/src/mpak/pack.wasm.*
 /build/tauri/src-tauri/library-server/target/
 /build/tauri/flatpak/manifest.local.yml
 /build/tauri/plugins/*/target/

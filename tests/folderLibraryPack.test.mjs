@@ -1,11 +1,13 @@
 // Run with: node --test tests/folderLibraryPack.test.mjs
 // Wiring step 2: a song whose score is in an .mpak opens by path, the pack read in place. Fake IndexedDB; nothing runs in a browser.
+import './helpers/packWasm.mjs';   // builds and loads the .mpak code
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
-import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
+import { buildMpak, concatParts } from '../src/mpak/pack.js';
+import { sha256 } from '../src/utils/sha256.js';
 import { fileForPath, resolveByPath } from '../src/folderLibraryPath.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off

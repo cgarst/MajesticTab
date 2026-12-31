@@ -1,5 +1,6 @@
 // Run with: node --test tests/storageTreeBackup.test.mjs
 // Wiring step 6, backup and restore of the folder library tree, against memoryStore only (nothing real, nothing in a browser).
+import './helpers/packWasm.mjs';   // builds and loads the .mpak code
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from './helpers/memoryStore.js';
@@ -71,7 +72,7 @@ test('a backup lists the files of the tree', async () => {
 });
 
 test('a damaged tree is read: a tree entry the archive lacks is listed as missing', async () => {
-    const { zipParts, concatParts } = await import('../src/mpak/core/index.js');
+    const { zipParts, concatParts } = await import('../src/mpak/pack.js');
     const header = { format: 'majestictab_backup', version: 4, library: libraryDoc(), profile: toProfileDoc({}), tree: [{ path: 'A/B/C/x.txt', archive: 'tree/A/B/C/x.txt', size: 1, sha256: H }], packs: [], soundFonts: [], classtab: [] };
     const bytes = await concatParts((await zipParts([{ name: 'backup.json', data: enc.encode(JSON.stringify(header)) }])).parts);
     const b = await openBackup(blobSource(new Blob([bytes])));

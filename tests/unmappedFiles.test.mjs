@@ -5,7 +5,7 @@ import { createMemoryStore } from './helpers/memoryStore.js';
 import { moveFile } from '../src/storage/contract.js';
 import { readStoreViews } from './storage/nativeReadHarness.mjs';
 import { saveSongJson, newSongJson, updateSongJson, readSongJson } from '../src/storage/songJson.js';
-import { sha256 } from '../src/mpak/core/index.js';
+import { sha256 } from '../src/utils/sha256.js';
 import { classifyUnmapped, classifyUnfiled, suggestForAudio, similarGroups, nameHints } from '../src/storage/unmappedFiles.js';
 import { planAssignAudio, planAssignStemSet, planIgnore, planRelink, planMoveUnfiled, applyPlan, shouldSelect } from '../src/storage/unmappedAssign.js';
 import { scanUpkeep } from '../src/storage/upkeepScan.js';

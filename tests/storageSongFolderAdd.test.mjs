@@ -1,11 +1,12 @@
 // Run with: node --test tests/storageSongFolderAdd.test.mjs
 // Adding music to the folder library: a song folder with its scores, a .mpak kept as it is, a song with no tab (song.json only), the same song found again.
+import './helpers/packWasm.mjs';   // builds and loads the .mpak code
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from './helpers/memoryStore.js';
 import { addToSongFolder, songFolderFor } from '../src/storage/songFolderAdd.js';
 import { readSongJson } from '../src/storage/songJson.js';
-import { sha256 } from '../src/mpak/core/index.js';
+import { sha256 } from '../src/utils/sha256.js';
 
 const enc = new TextEncoder();
 const newStore = async () => { const s = createMemoryStore(); await s.open({ create: true }); return s; };

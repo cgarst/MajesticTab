@@ -1,7 +1,7 @@
 // storage/barTimeSyncs.js
 // Resolves SPEC section 9.1 bar-time sync files (points as bare seconds) onto a score's played bars lazily when a song
 // is opened or exported, rather than during the library scan.
-import { isBarTimes, placeBarTimes } from '../mpak/core/index.js';
+import { isBarTimes, packReady, placeBarTimes } from '../mpak/pack.js';
 import { extractPlayedBarsFromFile } from '../urlImport/attachSync.js';
 
 const GP_FORMATS = new Set(['gp3', 'gp4', 'gp5', 'gp', 'gpx']);
@@ -31,6 +31,7 @@ export function resolveCachedBarTimeSync(scoreSha, format, data) {
  */
 export async function resolveBarTimeSyncs(view, readScoreBytes, { readPlayedBars = extractPlayedBarsFromFile } = {}) {
     if (!hasBarTimeSyncs(view)) return;
+    await packReady();   // the placing is the pack code's, here and later when the player asks (resolveCachedBarTimeSync)
     const playedBySha = new Map();
     const playedOf = async (scoreSha) => {
         if (!playedBySha.has(scoreSha)) {

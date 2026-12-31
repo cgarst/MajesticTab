@@ -5,9 +5,10 @@
 //! and the page gives the export their played bars. tests/nativeExport.test.mjs holds what a pack contains.
 
 use crate::check::{validate_manifest, validate_sync};
+use crate::mpak::{derived_pack_id, is_bar_times};
 use crate::hash::sha256_hex;
 use crate::jsval::{is_int, truthy};
-use crate::song_data::{add_to_pack, clean_provenance, fail_str, is_bar_times, place_bar_times, read_song_rig, Library, PackSyncs, PlayedBars};
+use crate::song_data::{add_to_pack, clean_provenance, fail_str, place_bar_times, read_song_rig, Library, PackSyncs, PlayedBars};
 use crate::source::Source;
 use crate::task::{Outcome, TaskSink};
 use crate::zip::{read_directory, read_entry, FileSource, ZipEntry};
@@ -20,7 +21,6 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const PACK_ID_NAMESPACE: [u8; 16] = [0x03, 0x92, 0x49, 0x35, 0x95, 0x20, 0x4f, 0x8c, 0x91, 0xcd, 0xeb, 0xd5, 0xf6, 0xcf, 0x57, 0xc5];
 const ANCHOR_FORMATS: &[(&str, &str)] = &[
     ("gp3", "bar"), ("gp4", "bar"), ("gp5", "bar"), ("gp", "bar"), ("gpx", "bar"),
     ("musicxml", "bar"), ("mxl", "bar"), ("mscz", "bar"),
@@ -96,67 +96,6 @@ fn is_uuid(s: &str) -> bool {
         && b[18] == b'-'
         && b[23] == b'-'
         && b.iter().enumerate().all(|(i, &c)| matches!(i, 8 | 13 | 18 | 23) || c.is_ascii_hexdigit())
-}
-
-/// Standard SHA-1 (RFC 3174) used solely for UUIDv5 `derivedPackId`.
-fn sha1(data: &[u8]) -> [u8; 20] {
-    let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
-    let bit_len = (data.len() as u64) * 8;
-    let mut msg = data.to_vec();
-    msg.push(0x80);
-    while (msg.len() % 64) != 56 {
-        msg.push(0);
-    }
-    msg.extend_from_slice(&bit_len.to_be_bytes());
-    for chunk in msg.chunks_exact(64) {
-        let mut w = [0u32; 80];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes(chunk[i * 4..i * 4 + 4].try_into().unwrap());
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e] = h;
-        for (i, &wi) in w.iter().enumerate() {
-            let (f, k) = match i {
-                0..=19 => ((b & c) | ((!b) & d), 0x5A827999u32),
-                20..=39 => (b ^ c ^ d, 0x6ED9EBA1u32),
-                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDCu32),
-                _ => (b ^ c ^ d, 0xCA62C1D6u32),
-            };
-            let temp = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(wi);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = temp;
-        }
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-    }
-    let mut out = [0u8; 20];
-    for (i, val) in h.iter().enumerate() {
-        out[i * 4..i * 4 + 4].copy_from_slice(&val.to_be_bytes());
-    }
-    out
-}
-
-pub fn derived_pack_id(score_sha256: &str) -> String {
-    let mut input = Vec::with_capacity(16 + score_sha256.len());
-    input.extend_from_slice(&PACK_ID_NAMESPACE);
-    input.extend_from_slice(score_sha256.to_ascii_lowercase().as_bytes());
-    let digest = sha1(&input);
-    let mut b = [0u8; 16];
-    b.copy_from_slice(&digest[..16]);
-    b[6] = (b[6] & 0x0f) | 0x50;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    format!(
-        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-        b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]
-    )
 }
 
 fn iso_now(now_ms: u64) -> String {
@@ -619,7 +558,7 @@ fn build_song_mpak(
                     }
                 }
                 let out = Value::Object(out);
-                let errors = validate_sync(&out, Some(fmt)).unwrap_or_else(|()| vec!["unsupported key name".into()]);
+                let errors = validate_sync(&out, Some(fmt));
                 if let Some(reason) = errors.first() {
                     self.warn("sync-invalid", json!({ "recording": rec_id, "score": score_id, "reason": reason }));
                     continue;
@@ -889,7 +828,7 @@ fn build_song_mpak(
         }
     }
     let manifest = Value::Object(manifest);
-    let errors = validate_manifest(&manifest).unwrap_or_else(|()| vec!["unsupported key name".into()]);
+    let errors = validate_manifest(&manifest);
     if let Some(reason) = errors.first() {
         return Err(format!("the pack would not be valid: {reason}"));
     }
