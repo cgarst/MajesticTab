@@ -1,6 +1,6 @@
 // storage/unmappedFiles.js
 // Stage 5, part 1: what in a song folder is not mapped, and what the app may suggest about it. Pure: it only reads the output of
-// reconcile (songFolderReconcile.js) and of the runtime merge (songFolderMerge.js) plus data the caller injects, and returns lists.
+// reconcile (songFolderReconcile.js) and of the runtime merge (library-read's merge.rs) plus data the caller injects, and returns lists.
 // Nothing here reads a file, hashes audio, parses audio tags, writes, moves or deletes.
 //
 // Plan: "Files that are not mapped". Classification as the plan's table (reconcile's `fileKind`): audio with no role is unmapped until
@@ -111,7 +111,7 @@ export function similarGroups(names, { durations = {}, tags = {} } = {}) {
 /**
  * Classifies the unmapped files of one song (or book) folder.
  * @param input.root    the folder's entry of `reconcile(...).roots`
- * @param input.view    its `buildSongView`/`loadSongView` view (ignored files and mapped audio are already taken out of `view.unmapped`)
+ * @param input.view    its song view from the library read (ignored files and mapped audio are already taken out of `view.unmapped`)
  * @param input.unfiled optional `reconcile(...).unfiled`, so a missing file can be matched with an Unfiled file of the same size
  * @param input.meta    { durations, tags, length } injected, see the header
  */

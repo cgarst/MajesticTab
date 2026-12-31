@@ -106,7 +106,7 @@ test('a case twin is listed once and the other copy is under needs-attention', a
             issues: [{ code: 'case-twin', paths: ['Artist/Album/Song One', 'artist/album/Song One'], shown: 'Artist/Album/Song One' }],
             unfiled: [], renames: [], state: { table: {}, token: null, songs: {}, hashes: {} },
         } });
-        onEvent({ type: 'song', path: 'Artist/Album/Song One', inputs: { songJson: null, packs: [], syncData: {}, tabSyncData: {}, stemsData: {}, bookDoc: null, book: null, albumBooks: [] } });
+        onEvent({ type: 'song', path: 'Artist/Album/Song One', view: { path: 'Artist/Album/Song One', kind: 'song', title: 'Song One', scores: [], recordings: [], problems: [] } });
         return { status: 'done', hashes: {} };
     };
     const lib = createFolderLibrary({ storage: flag(true), ...fake, createStore: () => s, nativeRead });
@@ -139,7 +139,7 @@ test('the cache table keeps one row per file and persists across two instances',
         const rows = await new Promise((res) => { const r = db.transaction(['files'], 'readonly').objectStore('files').getAll(); r.onsuccess = () => res(r.result); });
         assert.ok(rows.some((r) => r.path === 'Artist/Album/Song One/song.gp5' && r.size > 0));
         assert.equal(rows.length, 7);      // every file of the tree, one row each
-        // a second instance starts from the saved state and saved inputs, so nothing is read again
+        // a second instance starts from the saved state and saved views, so nothing is read again
         const s2 = createIndexedDbStore(fake);
         active = s2;
         const second = createFolderLibrary({ storage: flag(true), ...fake, createStore: () => s2, nativeRead: read });
@@ -495,13 +495,12 @@ test('backfillSongJsonIndex writes score and pack index entries and skips up-to-
         files: [{ rel: 'Tab.gp5', size: 11 }, { rel: 'Song.mpak', size: 10 }],
         scoreHashes: { 'Tab.gp5': sha },
     }];
-    const inputsByPath = new Map([['Band/Album/Song', { inputs: { songJson: null, packs: [{ rel: 'Song.mpak', summary: { id: 'p1', scores: [], recordings: [], warnings: [] } }] } }]]);
-    assert.equal(await backfillSongJsonIndex(store, roots, inputsByPath), 1);
+    const rows = new Map([['Band/Album/Song', { upkeep: { scores: [{ file: 'Tab.gp5', size: 11, sha256: sha }], packs: [{ file: 'Song.mpak', size: 10, summary: { id: 'p1', scores: [], recordings: [], warnings: [] } }] } }]]);
+    assert.equal(await backfillSongJsonIndex(store, roots, rows), 1);
     const sj = JSON.parse(new TextDecoder().decode(await store.read('Band/Album/Song/song.json')));
     assert.deepEqual(sj.index.scores['Tab.gp5'], { size: 11, sha256: sha });
     assert.deepEqual(sj.index.packSummaries['Song.mpak'], { size: 10, summary: { id: 'p1', scores: [], recordings: [], warnings: [] } });
-    inputsByPath.get('Band/Album/Song').inputs.songJson = { doc: sj, problems: [], readOnly: false, version: (await store.stat('Band/Album/Song/song.json')).version };
-    assert.equal(await backfillSongJsonIndex(store, roots, inputsByPath), 0);
+    assert.equal(await backfillSongJsonIndex(store, roots, rows), 0, 'what is written already is not written again');
 });
 
 test('backfillSongJsonIndex removes the earlier index.packs and its sync points', async () => {
@@ -510,10 +509,9 @@ test('backfillSongJsonIndex removes the earlier index.packs and its sync points'
     const summary = { id: 'p1', scores: [], recordings: [{ id: 'r1', sync: { s1: { version: 1, anchorType: 'bar', points: [{ timeMs: 0, bar: 0 }] } } }], warnings: [] };
     const doc = { format: 'majestictab_song', version: 1, index: { packs: { 'Song.mpak': { size: 10, summary } } } };
     await store.write('Band/Album/Song/song.json', u8(JSON.stringify(doc, null, 2)));
-    const version = (await store.stat('Band/Album/Song/song.json')).version;
     const roots = [{ path: 'Band/Album/Song', kind: 'song', hidden: false, files: [{ rel: 'Song.mpak', size: 10 }], scoreHashes: {} }];
-    const inputsByPath = new Map([['Band/Album/Song', { inputs: { songJson: { doc, problems: [], readOnly: false, version }, packs: [{ rel: 'Song.mpak', summary }] } }]]);
-    assert.equal(await backfillSongJsonIndex(store, roots, inputsByPath), 1);
+    const rows = new Map([['Band/Album/Song', { upkeep: { packs: [{ file: 'Song.mpak', size: 10, summary }], legacy: true } }]]);
+    assert.equal(await backfillSongJsonIndex(store, roots, rows), 1);
     const text = new TextDecoder().decode(await store.read('Band/Album/Song/song.json'));
     assert.ok(!text.includes('"points"') && !text.includes('"packs"'));
     assert.equal(JSON.parse(text).index.packSummaries['Song.mpak'].summary.recordings[0].sync.s1.count, 1);

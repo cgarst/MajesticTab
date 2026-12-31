@@ -1,6 +1,6 @@
 // Run with: node --test tests/libraryReadNative.test.mjs
-// The app's switch to the native read (src/libraryReadNative.js, folderLibrary.js readTreeNatively): a library read with the Rust crate's events must list
-// exactly what the page's own read lists, on the first read and on one after changes, and any native failure must leave the page's read to do it.
+// The page's use of the native read (src/libraryReadNative.js, folderLibrary.js readTree): what a library lists from the Rust crate's events on the
+// first read and after changes, what the saved views spare a later launch, and what a failure leaves listed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
@@ -99,7 +99,7 @@ test('a native read that fails or is stopped: cancelled keeps the list untouched
     await cancelled.refresh();
     assert.deepEqual(listed(cancelled), []);
     for (const [name, native] of [
-        ['needs JS', async () => ({ status: 'needsJs', why: 'x' })],
+        ['failed', async () => ({ status: 'failed', why: 'x' })],
         ['throws', async () => { throw new Error('boom'); }],
         ['no native read here', async () => null],
     ]) {
@@ -119,7 +119,7 @@ test('a new session does not read again the song folders whose files are unchang
     const songsRead = [];
     const allSongEvents = [];
     const counting = (read) => async (place, state, known, onEvent) => read(place, state, known, (e) => {
-        if (e.type === 'song') { allSongEvents.push(e.path); if (e.inputs) songsRead.push(e.path); }
+        if (e.type === 'song') { allSongEvents.push(e.path); if (e.view) songsRead.push(e.path); }
         onEvent(e);
     });
     const first = make(counting(cliRead(tmp, root, calls)));
@@ -148,7 +148,7 @@ test('a new session does not read again the song folders whose files are unchang
     assert.deepEqual(songsRead, ['Band/Album/Multi']);
     third.close();
 
-    // saved inputs of another format are dropped and read again
+    // saved views of another format are dropped and read again
     const db = await new Promise((ok, no) => { const r = idb.indexedDB.open('warm', 2); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
     await new Promise((ok) => { const tx = db.transaction(['inputs'], 'readwrite'); const st = tx.objectStore('inputs'); st.getAll().onsuccess = (e) => { for (const row of e.target.result) st.put({ ...row, format: -1 }); tx.oncomplete = ok; }; });
     songsRead.length = 0;
@@ -156,4 +156,62 @@ test('a new session does not read again the song folders whose files are unchang
     await fourth.refresh();
     assert.equal(songsRead.length, total);
     assert.deepEqual(listed(fourth), listed(third));
+});
+
+test('a song folder that cannot be read keeps what was listed of it, or is left out, and the rest of the library is listed', { skip }, async () => {
+    const { tmp, root } = await folder();
+    let broken = [];
+    const read = cliRead(tmp, root, []);
+    const native = library(root, (place, state, known, onEvent) => read(place, state, known, (e) => onEvent(broken.includes(e.path) && e.type === 'song' ? { type: 'song', path: e.path, error: 'no' } : e)), 'broken');
+    broken = ['Band/Album/Big'];
+    await native.refresh();
+    assert.equal(native.getSong('Band/Album/Big'), null);
+    assert.ok(native.getSong('Band/Album/Multi'));
+    assert.ok(native.listSongs().every(Boolean));
+    broken = [];
+    await native.refresh();
+    assert.ok(native.getSong('Band/Album/Big'), 'the next read tries it again');
+    await fsp.writeFile(path.join(root, 'Band/Album/Big/Big.gp5'), 'edited');
+    broken = ['Band/Album/Big'];
+    const before = native.getSong('Band/Album/Big');
+    await native.refresh();
+    assert.equal(native.getSong('Band/Album/Big'), before);
+});
+
+test('a saved row from before the views were made natively is read again, not used', { skip }, async () => {
+    const { tmp, root } = await folder();
+    const idb = createFakeIndexedDb();
+    const make = () => {
+        const store = Object.assign(createNativeFolderStore(root, { fs: nodeTauriFs, rootName: '' }), { libraryPlace: { kind: 'folder', root }, cacheName: 'old', close() {} });
+        return createFolderLibrary({ storage: { getItem: () => null }, ...idb, createStore: async () => store, cacheName: 'old', nativeRead: cliRead(tmp, root, []) });
+    };
+    const first = make();
+    await first.refresh();
+    first.close();
+    const db = await new Promise((ok, no) => { const r = idb.indexedDB.open('old', 2); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    // the row as format 5 had it: what was gathered, no view
+    await new Promise((ok) => { const tx = db.transaction(['inputs'], 'readwrite'); const st = tx.objectStore('inputs'); st.getAll().onsuccess = (e) => { for (const row of e.target.result) st.put({ path: row.path, fingerprint: row.fingerprint, book: row.book, format: 5, inputs: { songJson: null, packs: [] } }); tx.oncomplete = ok; }; });
+    const second = make();
+    await second.refresh();
+    assert.deepEqual(listed(second), listed(first));
+});
+
+test('a song with a score that could not be read is read again by the next read', { skip }, async () => {
+    const { tmp, root } = await folder();
+    let unread = true;
+    const songs = [];
+    const read = cliRead(tmp, root, []);
+    const native = library(root, (place, state, known, onEvent) => read(place, unread ? null : state, known, (e) => {
+        if (e.type === 'song' && e.path === 'Band/Album/Big') {
+            songs.push(e.path);
+            if (unread) for (const s of e.view.scores) Object.assign(s, { sha256: null, hashPending: true });
+        }
+        onEvent(e);
+    }), 'unread');
+    await native.refresh();
+    assert.ok(native.getSong('Band/Album/Big').scores[0].hashPending);
+    unread = false;
+    await native.refresh();
+    assert.equal(songs.length, 2);
+    assert.ok(native.getSong('Band/Album/Big').scores[0].sha256);
 });

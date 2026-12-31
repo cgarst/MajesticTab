@@ -12,7 +12,7 @@
 import { isSyncStub } from './storage/packSyncs.js';
 import { SLOTS, partOfRole } from './audioSync/slots.js';
 import { pathLibrary, getFolderLibrary, isLibraryPath } from './folderLibraryPath.js';
-import { syncFor } from './storage/songFolderMerge.js';
+import { syncFor } from './storage/songView.js';
 import { isBarTimes } from './mpak/core/index.js';
 import { resolveCachedBarTimeSync } from './storage/barTimeSyncs.js';
 import { showToast } from './utils/toast.js';

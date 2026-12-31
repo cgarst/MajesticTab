@@ -1,5 +1,5 @@
-//! Reads the folder library natively. Stage 1: listing, reconcile and score hashes (see src/storage/songFolderReconcile.js, which
-//! this must match exactly; tests/libraryReadParity.test.mjs compares the two on the same folders).
+//! Reads the folder library natively: listing, reconcile and score hashes (reconcile.rs), what each song folder holds (gather.rs) and its
+//! merge into the song view the page shows (merge.rs), all run by run.rs; and the export of songs as packs (export.rs).
 
 pub mod hash;
 pub mod names;
@@ -12,6 +12,7 @@ pub mod check;
 pub mod jsval;
 pub mod mpak;
 pub mod docs;
+pub mod merge;
 pub mod gather;
 pub mod provider;
 pub mod tree_provider;

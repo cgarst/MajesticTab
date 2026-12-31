@@ -1,11 +1,8 @@
-//! What `loadSongView` (src/storage/songFolderMerge.js) reads for one song folder, before it merges: song.json, each pack's summary, the
-//! sync files, stems.json of the stem groups and the book a slice belongs to. The merge itself (`buildSongView`) stays in JavaScript and
-//! is handed this; `gatherSongInputs` in the same JavaScript file does the same reads through a store, and
-//! tests/libraryReadParity.test.mjs compares the two. A read that cannot be done exactly as the JavaScript does it is `Fail::NeedsJs`
-//! for the whole folder, and the JavaScript reads that one.
+//! What one song folder holds, read before it is merged (merge.rs): song.json, each pack's summary, the sync files, stems.json of the stem
+//! groups and the book a slice belongs to. A folder that cannot be read is an error for that song alone.
 
 use crate::docs::*;
-use crate::fail::{msg, needs_js, Fail, R};
+use crate::fail::{msg, unavailable, Fail, R};
 use crate::jsval::*;
 use crate::mpak::read_pack_summary;
 use crate::names::*;
@@ -25,7 +22,7 @@ fn hash_key(f: &crate::reconcile::FileOut) -> String {
 /// A small file's bytes, or None when it is not there.
 fn read_small(source: &dyn Source, path: &str, remote: &dyn Fn(&str) -> bool) -> R<Option<Vec<u8>>> {
     if remote(path) && !source.fetch(path).map_err(Fail::Message)? {
-        return needs_js(format!("{path} is not on this device"));
+        return unavailable(format!("{path} is not on this device"));
     }
     match source.open(path) {
         Ok(mut f) => {
@@ -47,7 +44,7 @@ fn version_of(root: &RootOut, rel: &str) -> R<String> {
     }
 }
 
-/// `readFormatFile`: Some(value) as `{ doc, problems, readOnly, version }`, or None when the file is not there
+/// A song folder's JSON file, parsed, or None when it is not there
 fn read_doc(source: &dyn Source, root: &RootOut, rel_in_root: &str, parse: fn(&str) -> R<Parsed>, remote: &dyn Fn(&str) -> bool) -> R<Option<Parsed>> {
     let path = format!("{}/{rel_in_root}", root.path);
     let Some(bytes) = read_small(source, &path, remote)? else { return Ok(None) };
@@ -76,7 +73,7 @@ fn read_book(source: &dyn Source, br: &RootOut, hashes: &mut BTreeMap<String, St
         }
         if sha.is_none() && wanted > 0 {
             if remote(&f.path) && !source.fetch(&f.path).map_err(Fail::Message)? {
-                return needs_js(format!("{} is not on this device", f.path));
+                return unavailable(format!("{} is not on this device", f.path));
             }
             let entry = crate::source::Entry { path: f.path.clone(), size: f.size, version: f.version.clone(), modified_time: f.modified_time.clone(), remote_only: false, sha256: None };
             match hasher(&f.path, &entry) {
@@ -84,7 +81,7 @@ fn read_book(source: &dyn Source, br: &RootOut, hashes: &mut BTreeMap<String, St
                     hashes.insert(key, h.clone());
                     sha = Some(h);
                 }
-                Ok(HashOutcome::NeedsJs(why)) => return needs_js(why),
+                Ok(HashOutcome::Unavailable(why)) => return unavailable(why),
                 Err(e) => return msg(e),
             }
         }
@@ -93,13 +90,9 @@ fn read_book(source: &dyn Source, br: &RootOut, hashes: &mut BTreeMap<String, St
     Ok(json!({ "path": br.path, "doc": stored.and_then(|p| p.doc).map_or(Value::Null, Value::Object), "pdfs": pdfs }))
 }
 
-/// Everything `loadSongView` reads for `roots[index]`. `hashes` is the score hash table (a book's PDF is hashed here when song.json names a
+/// Everything the merge reads for `roots[index]`. `hashes` is the score hash table (a book's PDF is hashed here when song.json names a
 /// page range of it, and the hash is remembered). `remote` says a file's bytes are not on this device.
-pub fn gather_song_inputs(index: usize, roots: &[RootOut], source: &dyn Source, hashes: &mut BTreeMap<String, String>, hasher: Hasher, remote: &dyn Fn(&str) -> bool) -> R<Value> {
-    gather_song_inputs_with_song_json(index, roots, source, hashes, hasher, remote, None)
-}
-
-pub fn gather_song_inputs_with_song_json(
+pub fn gather_song_inputs(
     index: usize,
     roots: &[RootOut],
     source: &dyn Source,
@@ -135,7 +128,7 @@ pub fn gather_song_inputs_with_song_json(
             }
         }
         if remote(&f.path) && !source.fetch(&f.path).map_err(Fail::Message)? {
-            return needs_js(format!("{} is not on this device", f.path));
+            return unavailable(format!("{} is not on this device", f.path));
         }
         let opened = match source.open_seekable(&f.path) {
             Ok(file) => FileSource::new(file),
@@ -162,7 +155,7 @@ pub fn gather_song_inputs_with_song_json(
         let bytes = match read_small(source, &path, remote) {
             Ok(Some(b)) => b,
             Ok(None) => return Ok(json!({ "error": "missing" })),
-            Err(Fail::Message(e) | Fail::NeedsJs(e)) => return Ok(json!({ "error": e })),
+            Err(Fail::Message(e) | Fail::Unavailable(e)) => return Ok(json!({ "error": e })),
         };
         let data = match serde_json::from_str::<Value>(&text_of(&bytes)) {
             Ok(d) => d,
@@ -223,11 +216,7 @@ pub fn gather_song_inputs_with_song_json(
     let tabs = song_doc_obj.and_then(|d| d.get("tabs")).and_then(Value::as_object);
     let wants_book = root.parent_book.is_none()
         && root.kind != "book"
-        && tabs.is_some_and(|t| {
-            js_entries(t).into_iter().any(|(k, e)| {
-                is_obj(Some(e)) && (is_str(e.get("book")) || e.get("startPage").is_some_and(|v| !v.is_null())) && !own_keys.contains(k)
-            })
-        });
+        && tabs.is_some_and(|t| t.iter().any(|(k, e)| (is_str(e.get("book")) || e.get("startPage").is_some_and(|v| !v.is_null())) && !own_keys.contains(k)));
     let mut album_books = Vec::new();
     if wants_book {
         let album = parent_of(&root.path);

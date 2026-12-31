@@ -17,7 +17,7 @@ import { createIndexedDbStore, INDEXED_DB_STORE_NAME } from './storage/indexedDb
 import { addToSongFolder, songFolderFor } from './storage/songFolderAdd.js';
 import { addBookToFolder, addSlicesToBook, setSongBookPages } from './storage/bookFolderAdd.js';
 import { MOVED_HASHES_KEY } from './storage/songFolderReconcile.js';
-import { loadSongView, bookPrintOf, isTextTabRel, isTextTabId } from './storage/songFolderMerge.js';
+import { isTextTabRel, isTextTabId } from './storage/songView.js';
 import { ConflictError, readText, writeText } from './storage/contract.js';
 import { storeSource } from './storage/packStore.js';
 import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned, writeDefaultTab, writeSongFacts, writeSongMusicBrainz, writeTabTuning, writeTabDetails, fillTabDetails, writeSynthMidi } from './folderLibraryWrite.js';
@@ -35,7 +35,7 @@ import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBack
 import { exportSong, exportEachSong } from './songExport.js';
 import { readIgnored, RECENTS_LIMIT, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
 import { seedBrowserCache } from './webSeed.js';
-import { nativePlaceOf, nativeRead as defaultNativeRead, NATIVE_INPUTS_FORMAT } from './libraryReadNative.js';
+import { nativePlaceOf, nativeRead as defaultNativeRead, NATIVE_VIEW_FORMAT } from './libraryReadNative.js';
 
 export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
 export const FOLDER_LIBRARY_DEVICE_KEY = 'majestictab_library_device_id';   // device-local id; in no backup or sync list
@@ -44,7 +44,11 @@ const RECENTS_KV_KEY = 'recents';
 const LARGE_FILES = 50, LARGE_BYTES = 10e6;
 const FILES = 'files';
 const KV = 'kv';
-const INPUTS = 'inputs';   // per song folder: what the native read gathered of it, with the fingerprint it was read at (see `readTreeNatively`)
+const INPUTS = 'inputs';   // per song folder: the view the native read made of it, with the fingerprint it was read at (see `readTree`); named for what it held before
+/** What a song's view depends on beyond its own folder: the fingerprints of its book and of its album's books, or null when it has none. */
+const bookPrintOf = (bookRoot, albumBookRoots) => [bookRoot?.fingerprint ?? '', ...albumBookRoots.map((b) => b.fingerprint)].join('|') || null;
+/** Whether a saved row still stands for the folder: its files are the same, and so are the books its view depends on. */
+const rowStands = (row, root, book) => Boolean(row) && row.fingerprint === root.fingerprint && (row.book === book || !row.usesBooks);
 
 const safeStorage = () => { try { return globalThis.localStorage || null; } catch { return null; } };
 
@@ -98,7 +102,7 @@ export function createCacheTable({ indexedDB: factory, IDBKeyRange: _range, name
                 token: meta.token ?? null, songs: meta.songs || {}, hashes: meta.hashes || {},
             };
         },
-        /** Every row of the `inputs` table (the native read's gathered inputs per song folder). */
+        /** Every row of the `inputs` table (the native read's view of each song folder). */
         async loadInputs() {
             const d = await open();
             return request(d.transaction([INPUTS], 'readonly').objectStore(INPUTS).getAll());
@@ -182,42 +186,21 @@ export function createCacheTable({ indexedDB: factory, IDBKeyRange: _range, name
 }
 
 const EMPTY = Object.freeze([]);
-const SHA256_RE = /^[0-9a-f]{64}$/;
 
 /**
- * Backfills `song.json` `index` (`scores` and `packs`) for any song folder in `roots` whose `song.json` is missing it or has a stale size.
+ * Backfills `song.json` `index` (`scores` and `packSummaries`) with what the read found lacking (`rows`: path -> the saved row, whose `upkeep` it is).
  * Safe to run after a desktop library read: uses `updateSongJson` (`ifVersion` + `mergeSongJson`) and skips unreadable or newer-version `song.json`s.
  */
-export async function backfillSongJsonIndex(store, roots, inputsByPath, { concurrency = 6 } = {}) {
-    if (!store || !Array.isArray(roots) || !inputsByPath) return 0;
+export async function backfillSongJsonIndex(store, roots, rows, { concurrency = 6 } = {}) {
+    if (!store || !Array.isArray(roots) || !rows) return 0;
     const tasks = [];
     for (const r of roots) {
         if (r.kind !== 'song' || r.hidden) continue;
-        const inputs = inputsByPath.get(r.path)?.inputs;
-        const sj = inputs?.songJson;
-        if (sj && (!sj.doc || sj.readOnly)) continue;
-        const sizeByRel = new Map((r.files || []).map((f) => [f.rel, f.size]));
-        const idxScores = sj?.doc?.index?.scores;
-        const idxPacks = sj?.doc?.index?.packSummaries;
-        const legacy = sj?.doc?.index?.packs !== undefined;   // the earlier index with every sync point in it: rewritten without
-        const scores = [];
-        for (const [rel, sha256] of Object.entries(r.scoreHashes || {})) {
-            const size = sizeByRel.get(rel);
-            if (typeof size !== 'number' || !SHA256_RE.test(sha256)) continue;
-            const prev = idxScores?.[rel];
-            if (prev?.size === size && prev?.sha256 === sha256) continue;
-            scores.push({ file: rel, size, sha256 });
-        }
-        const packs = [];
-        for (const p of inputs?.packs || []) {
-            if (!p?.summary || typeof p.summary !== 'object') continue;
-            const size = sizeByRel.get(p.rel);
-            if (typeof size !== 'number') continue;
-            const prev = idxPacks?.[p.rel];
-            if (prev?.size === size && prev?.summary) continue;
-            packs.push({ file: p.rel, size, summary: slimSummary(p.summary) });
-        }
-        if (scores.length || packs.length || legacy) tasks.push({ path: r.path, baseline: sj || null, scores, packs });
+        const row = rows.get(r.path);
+        // a row kept from before the folder changed (it could not be read this time) says nothing about the files now
+        if (!row?.upkeep || row.fingerprint !== r.fingerprint) continue;
+        const { scores = [], packs = [], legacy = false } = row.upkeep;
+        if (scores.length || packs.length || legacy) tasks.push({ path: r.path, scores, packs: packs.map((p) => ({ ...p, summary: slimSummary(p.summary) })) });
     }
     if (!tasks.length) return 0;
     let at = 0, updated = 0;
@@ -225,7 +208,7 @@ export async function backfillSongJsonIndex(store, roots, inputsByPath, { concur
         while (at < tasks.length) {
             const t = tasks[at++];
             try {
-                const res = await updateSongJson(store, t.path, (doc) => putSongIndex(doc, { scores: t.scores, packs: t.packs }), { baseline: t.baseline });
+                const res = await updateSongJson(store, t.path, (doc) => putSongIndex(doc, { scores: t.scores, packs: t.packs }));
                 if (!res?.unchanged) updated++;
             } catch { /* another writer or read-only folder; leave for next read */ }
         }
@@ -260,23 +243,15 @@ export async function backfillBookIndex(store, roots) {
  * Migration task: marks existing auto-mapped sync files (`sync/*.json` and `<Tab>/sync/*.json`) that have no
  * `autoMapVersion` as version 1. Leaves `.mpak` files untouched.
  */
-export async function backfillAutoMapVersion(store, roots, inputsByPath, { concurrency = 6, failedPaths = null } = {}) {
-    if (!store || !Array.isArray(roots) || !inputsByPath) return 0;
+export async function backfillAutoMapVersion(store, roots, rows, { concurrency = 6, failedPaths = null } = {}) {
+    if (!store || !Array.isArray(roots) || !rows) return 0;
     const tasks = [];
     for (const r of roots) {
         if ((r.kind !== 'song' && r.kind !== 'book') || r.hidden) continue;
-        const inputs = inputsByPath.get(r.path)?.inputs;
-        if (!inputs) continue;
-        for (const map of [inputs.syncData, inputs.tabSyncData]) {
-            if (!map || typeof map !== 'object') continue;
-            for (const [rel, data] of Object.entries(map)) {
-                if (!data || data.error || typeof data !== 'object') continue;
-                if (Number.isInteger(data.autoMapVersion) && data.autoMapVersion >= 1) continue;
-                if (!Array.isArray(data.points) || !data.points.some((p) => p?.source === 'auto')) continue;
-                const filePath = `${r.path}/${rel}`;
-                if (failedPaths?.has(filePath)) continue;
-                tasks.push({ filePath, data });
-            }
+        const upkeep = rows.get(r.path)?.upkeep;
+        for (const rel of upkeep?.autoMap || []) {
+            const filePath = `${r.path}/${rel}`;
+            if (!failedPaths?.has(filePath)) tasks.push({ filePath, rel, upkeep });
         }
     }
     if (!tasks.length) return 0;
@@ -291,7 +266,7 @@ export async function backfillAutoMapVersion(store, roots, inputsByPath, { concu
                 if (!cur || typeof cur !== 'object' || Number.isInteger(cur.autoMapVersion)) continue;
                 if (!Array.isArray(cur.points) || !cur.points.some((p) => p?.source === 'auto')) continue;
                 await writeText(store, t.filePath, JSON.stringify({ ...cur, autoMapVersion: 1 }, null, 2) + '\n', { ifVersion: entry.version });
-                t.data.autoMapVersion = 1;
+                t.upkeep.autoMap = t.upkeep.autoMap.filter((rel) => rel !== t.rel);
                 updated++;
             } catch (err) {
                 if (!(err instanceof ConflictError)) failedPaths?.add(t.filePath);
@@ -312,7 +287,7 @@ export async function backfillAutoMapVersion(store, roots, inputsByPath, { concu
  */
 export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: range, cacheName, createStore, deviceId, nativeRead = defaultNativeRead } = {}) {
     let store = null, cache = null, state = null, started = null;
-    let keptInputs = null, storedInputPaths = null;   // the native read's saved inputs per song folder (valid ones), and every path that has a row
+    let keptRows = null, storedPaths = null;   // the native read's saved views per song folder (those of this format), and every path that has a row
     let views = new Map(), roots = [], issues = [], unfiled = [], lastState = null;
     const pendingPaths = new Set();
     const viewCache = new Map();
@@ -343,7 +318,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                 cache = createCacheTable({ indexedDB: factory, IDBKeyRange: range, name: made.cacheName || cacheName });
                 await made.open({ create: true });
                 state = await cache.load();
-                keptInputs = null; storedInputPaths = null;
+                keptRows = null; storedPaths = null;
                 if (globalThis.window?.__MT_REMOTE__) state = await seedBrowserCache(globalThis.window.__MT_REMOTE__, cache, state);   // what the computer already has
                 if (!state) { const moved = await cache.getKv(MOVED_HASHES_KEY); if (moved) state = { hashes: moved }; }   // just moved here: only the score hashes
                 store = made;
@@ -384,7 +359,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         }
     }
 
-    /** Reads the library natively (libraryReadNative.js) and merges each song folder with `loadSongView`. */
+    /** Reads the library natively (libraryReadNative.js), which gives each song folder's view as it is made. */
     async function readTree(firstRead, saved = null) {
         // A server library is read by the page, so the page asks for the background task, and keeps it until the whole read is done:
         // a phone refuses a new one once the app is left
@@ -421,13 +396,13 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         const songs = new Map();
         const known = {};
         // What an earlier read left for each song folder is not read again while the folder's fingerprint is the same, nor is a view the page holds
-        if (!keptInputs) {
-            keptInputs = new Map(); storedInputPaths = new Set();
+        if (!keptRows) {
+            keptRows = new Map(); storedPaths = new Set();
             try {
-                for (const row of await cache.loadInputs()) { storedInputPaths.add(row.path); if (row.format === NATIVE_INPUTS_FORMAT) keptInputs.set(row.path, row); }
-            } catch (err) { console.warn('[library] the saved song inputs could not be read', err); }
+                for (const row of await cache.loadInputs()) { storedPaths.add(row.path); if (row.format === NATIVE_VIEW_FORMAT) keptRows.set(row.path, row); }
+            } catch (err) { console.warn('[library] the saved song views could not be read', err); }
         }
-        for (const [p, c] of keptInputs) known[p] = c.fingerprint;
+        for (const [p, c] of keptRows) known[p] = c.fingerprint;
         for (const [p, c] of viewCache) known[p] = c.fingerprint;
         const pending = { put: [], keep: new Set() };
         const onEvent = (m) => {
@@ -447,7 +422,6 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         if (finish?.status !== 'done' || !result) throw new Error(finish?.why || 'The library could not be read');
         state = { ...result.state, hashes: finish.hashes };
         result.state = state;
-        const wantsAlbumBook = (inputs) => Object.values(inputs?.songJson?.doc?.tabs || {}).some((e) => e && typeof e === 'object' && (typeof e.book === 'string' || e.startPage != null));
         const byPath = new Map(result.roots.map((r) => [r.path, r]));
         const booksOfAlbum = new Map();   // album folder -> its book roots (`<Album>/Books/<name>`)
         for (const b of result.roots) {
@@ -463,8 +437,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const book = bookPrintOf(bookRoot, albumBookRoots);
             const vc = viewCache.get(r.path);
             if (vc && vc.fingerprint === r.fingerprint && vc.book === book) continue;
-            const old = keptInputs.get(r.path);
-            if (old && old.fingerprint === r.fingerprint && (old.book === book || (!old.inputs?.albumBooks?.length && !wantsAlbumBook(old.inputs)))) continue;
+            if (rowStands(keptRows.get(r.path), r, book)) continue;
             delete known[r.path];
             missing++;
         }
@@ -475,26 +448,40 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             state = { ...result.state, hashes: retry.hashes };
             result.state = state;
         }
+        // The view of one song folder: the page's own while it stands, else the one just read, else the saved one. A folder that could not be read
+        // keeps what was listed of it before, or is left out; either way the next read tries it again
         const load = (r, ctx) => {
-            const fresh = songs.get(r.path)?.inputs || null;
+            const message = songs.get(r.path);
+            const fresh = message?.view ? message : null;
             const book = bookPrintOf(ctx.bookRoot, ctx.albumBookRoots);
-            const old = keptInputs.get(r.path);
-            const saved = !fresh && old && old.fingerprint === r.fingerprint && (old.book === book || (!old.inputs?.albumBooks?.length && !wantsAlbumBook(old.inputs))) ? old : null;
-            const res = loadSongView(r, { ...ctx, inputs: fresh || saved?.inputs || null });
-            if (fresh) pending.put.push({ path: r.path, fingerprint: r.fingerprint, book, format: NATIVE_INPUTS_FORMAT, inputs: fresh });
+            const old = keptRows.get(r.path);
+            const saved = !fresh && rowStands(old, r, book) ? old : null;
+            // a score that could not be read this time has no hash: the folder's files are the same when it can be, so the view is not kept as the folder's
+            const unread = Boolean(fresh?.view.scores.some((s) => s.hashPending));
+            if (fresh && !unread) pending.put.push({ path: r.path, fingerprint: r.fingerprint, book, format: NATIVE_VIEW_FORMAT, view: fresh.view, upkeep: fresh.upkeep, usesBooks: fresh.usesBooks });
             else if (saved) pending.keep.add(r.path);
-            return res;
+            const held = viewCache.get(r.path);
+            if (held && held.fingerprint === r.fingerprint && held.book === book) return held.view;
+            const view = fresh?.view || saved?.view;
+            if (view) {
+                viewCache.set(r.path, { fingerprint: unread ? '' : r.fingerprint, book, view });
+                return view;
+            }
+            if (!message?.error) throw new Error(`The library read gave nothing for ${r.path}`);
+            console.warn(`[library] ${r.path} could not be read: ${message.error}`);
+            if (old) pending.keep.add(r.path);
+            return held?.view || old?.view || null;
         };
-        const before = { kept: keptInputs, stored: storedInputPaths };
+        const before = keptRows;
         await finishTree(result, load, firstRead, pending);
         const next = new Map();
-        for (const p of pending.keep) next.set(p, before.kept.get(p));
+        for (const p of pending.keep) next.set(p, before.get(p));
         for (const row of pending.put) next.set(row.path, row);
-        keptInputs = next; storedInputPaths = new Set(next.keys());
-        if (isDesktopFolder(store)) void backfillSongJsonIndex(store, result.roots, keptInputs).catch((err) => console.warn('[library] song.json index backfill failed', err));
+        keptRows = next; storedPaths = new Set(next.keys());
+        if (isDesktopFolder(store)) void backfillSongJsonIndex(store, result.roots, keptRows).catch((err) => console.warn('[library] song.json index backfill failed', err));
         if (isDesktopFolder(store)) void backfillBookIndex(store, result.roots).catch((err) => console.warn('[library] book.json index backfill failed', err));
         // not on a server, where each song saved is a request of several seconds
-        if (!store.prepareRead) void backfillAutoMapVersion(store, result.roots, keptInputs, { failedPaths: failedAutoMapPaths }).catch((err) => console.warn('[library] autoMapVersion backfill failed', err));
+        if (!store.prepareRead) void backfillAutoMapVersion(store, result.roots, keptRows, { failedPaths: failedAutoMapPaths }).catch((err) => console.warn('[library] autoMapVersion backfill failed', err));
     }
 
     const isDesktopFolder = (s) => {
@@ -503,7 +490,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         return !/iphone|ipad|ipod|android/i.test(ua) && !(globalThis.navigator?.maxTouchPoints > 1 && /macintosh/i.test(ua));
     };
 
-    /** From a reconcile to the list: every song folder's view, the view cache and the state saved. */
+    /** From a reconcile to the list: every song folder's view (`load`), and the state and views saved. */
     async function finishTree(result, load, firstRead, pending = null) {
         const byPath = new Map(result.roots.map((r) => [r.path, r]));
         const booksOfAlbum = new Map();   // album folder -> its book roots (`<Album>/Books/<name>`)
@@ -519,8 +506,8 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         const readOne = (r) => {
             const bookRoot = r.parentBook ? byPath.get(r.parentBook) : null;
             const albumBookRoots = !r.parentBook && r.kind !== 'book' ? booksOfAlbum.get(r.path.slice(0, r.path.lastIndexOf('/'))) || [] : [];
-            const { view } = load(r, { cache: viewCache, bookRoot, albumBookRoots });
-            next.set(r.path, applySyncs(view, knownSyncs));
+            const view = load(r, { bookRoot, albumBookRoots });
+            if (view) next.set(r.path, applySyncs(view, knownSyncs));
         };
         const worker = async () => {
             while (!failure && at < todo.length) {
@@ -530,9 +517,9 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         await Promise.all(Array.from({ length: Math.min(SONG_READS_AT_ONCE, todo.length) }, worker));
         if (failure) throw failure.err;
         for (const p of [...viewCache.keys()]) if (!byPath.has(p)) viewCache.delete(p);
-        await cache.save(state, pending && { put: pending.put, drop: [...storedInputPaths].filter((p) => !pending.keep.has(p) && !pending.put.some((r) => r.path === p)) });
+        await cache.save(state, pending && { put: pending.put, drop: [...storedPaths].filter((p) => !pending.keep.has(p) && !pending.put.some((r) => r.path === p)) });
         // the views in the order of the tree, however the reads finished
-        views = new Map(todo.map((r) => [r.path, next.get(r.path)])); roots = result.roots; issues = result.issues; unfiled = result.unfiled; lastState = result.state;
+        views = new Map(todo.filter((r) => next.has(r.path)).map((r) => [r.path, next.get(r.path)])); roots = result.roots; issues = result.issues; unfiled = result.unfiled; lastState = result.state;
         pendingPaths.clear();
     }
 
@@ -580,7 +567,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             await ensureStore();
             const count = (await cache.loadInputs()).length || viewCache.size || (state?.table ? 1 : 0);
             await cache.clearIndex();
-            state = null; lastState = null; keptInputs = new Map(); storedInputPaths = new Set();
+            state = null; lastState = null; keptRows = new Map(); storedPaths = new Set();
             views = new Map(); roots = []; issues = []; unfiled = [];
             viewCache.clear();
             return count;
@@ -784,7 +771,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (out.ok || out.partial) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
-        /** What a browser on Remote access starts from (webSeed.js): the recents and, with `index`, the saved state and song inputs. */
+        /** What a browser on Remote access starts from (webSeed.js): the recents and, with `index`, the saved state and song views. */
         async exportCache({ index = false } = {}) {
             if (!on()) return null;
             await ensureStore();
@@ -1154,7 +1141,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         async eraseAll() {
             if (!on()) return null;
             store?.close?.(); cache?.close(); store = null; cache = null; started = null;   // only the IndexedDB store has close()
-            views = new Map(); roots = []; issues = []; unfiled = []; lastState = null; state = null; keptInputs = null; storedInputPaths = null;
+            views = new Map(); roots = []; issues = []; unfiled = []; lastState = null; state = null; keptRows = null; storedPaths = null;
             viewCache.clear(); versions.clear(); opened.clear();
             const idb = factory || globalThis.indexedDB;
             const names = [INDEXED_DB_STORE_NAME, cacheName || FOLDER_LIBRARY_CACHE_DB];

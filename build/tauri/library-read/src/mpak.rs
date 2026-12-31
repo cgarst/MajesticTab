@@ -222,7 +222,7 @@ fn pick(o: &Obj, keys: &[&str]) -> Obj {
 }
 
 /// `flattenStemLayer`: each nested stem as a recording of its own, after the mix that holds it
-fn flatten_stem_layer(recordings: &[Value]) -> Vec<Value> {
+pub(crate) fn flatten_stem_layer(recordings: &[Value]) -> Vec<Value> {
     let mut out = Vec::new();
     for rec in recordings {
         let stems: Vec<&Obj> = rec.get("stems").and_then(Value::as_array).map_or(Vec::new(), |a| a.iter().filter_map(Value::as_object).collect());

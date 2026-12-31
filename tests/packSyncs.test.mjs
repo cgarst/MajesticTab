@@ -5,7 +5,7 @@ import { createMemoryStore } from './helpers/memoryStore.js';
 import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
 import { slimSummary, readPackSummary, packSummaryOfBytes, readViewSyncs, applySyncs, syncKey, isSyncStub } from '../src/storage/packSyncs.js';
 import { putSongIndex, mergeSongJson, newSongJson, serializeSongJson } from '../src/storage/songJson.js';
-import { checkSyncData, buildSongView } from '../src/storage/songFolderMerge.js';
+import { mergeView } from './storage/nativeReadHarness.mjs';
 
 const data = (ms) => ({ version: 1, recording: 'r1', score: 's1', anchorType: 'bar', points: ms.map((timeMs, bar) => ({ timeMs, bar, occurrence: 0, pos: 0, source: 'manual' })) });
 const full = { id: 'p1', scores: [{ id: 's1', sha256: 'a'.repeat(64), format: 'gp5', path: 'scores/t.gp5' }], recordings: [{ id: 'r1', sources: [{ type: 'youtube', videoId: 'abc123abc12' }], sync: { s1: data([0, 1000]) } }], warnings: [] };
@@ -15,7 +15,6 @@ test('a slim summary keeps which maps exist and drops their points; slimming twi
     assert.deepEqual(slim.recordings[0].sync.s1, { stub: 1, anchorType: 'bar', count: 2, hash: syncKey(data([0, 1000])) });
     assert.deepEqual(slimSummary(slim), slim);
     assert.equal(full.recordings[0].sync.s1.points.length, 2, 'the input is left alone');
-    assert.equal(checkSyncData(slim.recordings[0].sync.s1), null);
     assert.notEqual(syncKey(data([0, 1000])), syncKey(data([0, 1200])));
 });
 
@@ -50,7 +49,7 @@ test('a view built from stubs gets its points back from the pack', async () => {
     await store.open({ create: true });
     await store.write('A/B/T/a.mpak', new Uint8Array(bytes.arrayBuffer ? await bytes.arrayBuffer() : bytes));
     const size = (await store.stat('A/B/T/a.mpak')).size;
-    const view = buildSongView({ path: 'A/B/T', files: [{ rel: 'a.mpak', size }], parts: { mpak: ['a.mpak'], scores: [], audio: [], sync: [], tabFolders: [], stemGroups: [], other: [], textTabs: [] }, songJson: null, packs: [{ rel: 'a.mpak', summary: slimSummary(summary) }], syncData: {}, tabSyncData: {}, stemsData: {}, scoreHashes: {}, kind: 'song' });
+    const view = mergeView({ path: 'A/B/T', files: [{ rel: 'a.mpak', size }], parts: { mpak: ['a.mpak'], scores: [], audio: [], sync: [], other: [] }, packs: [{ rel: 'a.mpak', summary: slimSummary(summary) }] });
     const entry = view.recordings[0].syncs[0];
     assert.equal(entry.points, 2);
     assert.ok(isSyncStub(entry.data));

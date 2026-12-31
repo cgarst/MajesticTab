@@ -36,7 +36,7 @@ use library_read::path_source::PathSource;
 use library_read::song_data::PlayedBars;
 use library_read::source::{Entry, Source};
 use library_read::reconcile::State;
-use library_read::run::{run, Event, Finish};
+use library_read::run::{run, song_message, Event, Finish};
 use percent_encoding::{percent_decode_str, utf8_percent_encode, NON_ALPHANUMERIC};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -759,17 +759,13 @@ fn read_library(root: &Path, body: &[u8]) -> Result<Value, String> {
         &request.known,
         &mut |event| match event {
             Event::Reconciled(result) => events.push(json!({ "type": "reconciled", "result": result })),
-            Event::Song { path, inputs } => events.push(match inputs {
-                Ok(inputs) => json!({ "type": "song", "path": path, "inputs": inputs }),
-                Err(why) => json!({ "type": "song", "path": path, "needsJs": why }),
-            }),
+            Event::Song { path, song } => events.push(song_message(path, song)),
             _ => {}
         },
         &mut || false,
     )?;
     let finish = match finish {
         Finish::Done { hashes } => json!({ "status": "done", "hashes": hashes }),
-        Finish::NeedsJs(why) => json!({ "status": "needsJs", "why": why }),
         Finish::Cancelled => json!({ "status": "cancelled" }),
     };
     Ok(json!({ "events": events, "finish": finish }))

@@ -24,7 +24,7 @@ function hashText(text) {
     return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
 
-/** What makes two sync maps the same one, for full data and for a stub alike. */
+/** What makes two sync maps the same one, for full data and for a stub alike. library-read's merge.rs `sync_key` is the same hash. */
 export const syncKey = (data) => (isSyncStub(data) ? data.hash : hashText(stableStringify({ anchorType: data.anchorType, points: data.points })));
 
 /** A summary with each usable sync map replaced by its stub. A map that fails its check is left as it is, to be reported. Pure. */

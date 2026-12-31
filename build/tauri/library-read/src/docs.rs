@@ -1,6 +1,6 @@
 //! song.json, book.json and stems.json: reading and checking, a port of src/storage/songJson.js (`parseFormatFile`, `parseSongJson`),
 //! bookJson.js and stemsJson.js. Only the read side: Rust never writes these files. Problems are listed in the order and with the texts
-//! the JavaScript gives, because the library shows them. A file that is not JSON this reader accepts is left to the JavaScript code.
+//! the JavaScript gives, because the library shows them.
 
 use crate::fail::R;
 use crate::jsval::*;
@@ -220,7 +220,7 @@ pub fn parse_stems_json(text: &str) -> R<Parsed> {
     Ok(parsed)
 }
 
-/// `checkSyncData` (songFolderMerge.js): the shape of a sync file, as a short reason, or None when it is fine.
+/// The shape of a sync file, as a short reason, or None when it is fine.
 pub fn check_sync_data(data: &Value) -> Option<&'static str> {
     let Some(o) = data.as_object() else { return Some("not an object") };
     if !num_eq(o.get("version"), 1.0) {

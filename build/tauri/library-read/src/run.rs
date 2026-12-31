@@ -1,14 +1,16 @@
-//! One whole read of a library, the way the app runs it (src-tauri/src/library_read.rs) and the parity tests run it (the CLI's `gather`): list the
-//! folder, reconcile it with the state the last read left, then gather what the merge needs of every song folder. The merge itself
-//! (src/storage/songFolderMerge.js, buildViewFromInputs) stays in JavaScript, which receives these inputs as they are read.
+//! One whole read of a library, as the app runs it (src-tauri/src/library_read.rs), a browser on Remote access gets it (web-core) and the
+//! tests run it (the CLI's `read`): list the folder, reconcile it with the state the last read left, then gather what each song folder holds
+//! (gather.rs) and merge it into the song's view (merge.rs), which the page receives as it is made.
 
 use crate::docs::{parse_song_json, text_of};
 use crate::fail::Fail;
-use crate::gather::gather_song_inputs_with_song_json;
+use crate::gather::gather_song_inputs;
+use crate::merge::build_song_view;
 use crate::hash::sha256_hex;
-use crate::reconcile::{reconcile_with_batch, HashOutcome, Options, Reconciled, State};
+use crate::jsval::*;
+use crate::reconcile::{reconcile_with_batch, HashOutcome, Options, Reconciled, RootOut, State};
 use crate::source::{Entry, Source};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -23,8 +25,8 @@ pub enum Event<'a> {
     Hashed { done: usize, total: usize },
     /// The reconcile: roots, issues, unfiled files, renames, and the state to keep (its hash table is completed by `Finish::Done`).
     Reconciled(&'a Reconciled),
-    /// What the merge needs of one song folder, or why the JavaScript has to read it.
-    Song { path: &'a str, inputs: Result<Value, String> },
+    /// One song folder's view (see `finished_song`), or why it could not be read: the rest of the library is read all the same.
+    Song { path: &'a str, song: Result<Value, String> },
     /// `done` of `total` song folders are read.
     Progress { done: usize, total: usize },
 }
@@ -32,9 +34,81 @@ pub enum Event<'a> {
 pub enum Finish {
     /// The score hashes after the read (the reconcile's table plus those the merge hashed).
     Done { hashes: BTreeMap<String, String> },
-    /// Rust cannot read this library whole; the JavaScript read does it all.
-    NeedsJs(String),
     Cancelled,
+}
+
+/// The message the page gets for a song folder: `{ type: 'song', path, view, upkeep, usesBooks }`, or `{ type: 'song', path, error }`.
+pub fn song_message(path: &str, song: Result<Value, String>) -> Value {
+    let mut message = match song {
+        Ok(v) => v,
+        Err(why) => json!({ "error": why }),
+    };
+    message["type"] = json!("song");
+    message["path"] = json!(path);
+    message
+}
+
+/// A song folder's view from what was gathered of it, with what the page keeps beside the view: `upkeep` (what the read found lacking in the
+/// folder's files, for the page to write) and `usesBooks` (the view depends on the album's books, so it is read again when one changes).
+fn finished_song(root: &RootOut, mut inputs: Value) -> Value {
+    let kind = if root.kind == "book" { "book" } else { "song" };
+    inputs["path"] = json!(root.path);
+    inputs["kind"] = json!(kind);
+    inputs["files"] = root.files.iter().map(|f| json!({ "rel": f.rel, "size": f.size })).collect();
+    inputs["parts"] = json!(root.parts);
+    inputs["scoreHashes"] = json!(root.score_hashes);
+    let uses_books = inputs["albumBooks"].as_array().is_some_and(|a| !a.is_empty()) || wants_album_book(&inputs["songJson"]["doc"]);
+    json!({ "view": build_song_view(&inputs), "upkeep": upkeep(root, kind, &inputs), "usesBooks": uses_books })
+}
+
+/// Whether song.json names a page range, which may be of one of the album's books.
+pub(crate) fn wants_album_book(doc: &Value) -> bool {
+    doc.get("tabs").and_then(Value::as_object).is_some_and(|t| t.values().any(|e| is_str(e.get("book")) || e.get("startPage").is_some_and(|v| !v.is_null())))
+}
+
+/// What the page's migrations write after a read (folderLibrary.js), or null when there is nothing:
+/// `scores` [{ file, size, sha256 }] and `packs` [{ file, size, summary }] that song.json's index lacks, `legacy` (it still has the earlier
+/// index with every sync point), and `autoMap`: the sync files with automatic points and no `autoMapVersion`.
+fn upkeep(root: &RootOut, kind: &str, inputs: &Value) -> Value {
+    let song_json = &inputs["songJson"];
+    let doc = &song_json["doc"];
+    let (mut scores, mut packs, mut legacy) = (Vec::new(), Vec::new(), false);
+    // never for a song.json that cannot be read or may not be written
+    if kind == "song" && (song_json.is_null() || (truthy(doc) && !truthy(&song_json["readOnly"]))) {
+        let size_of = |rel: &str| root.files.iter().find(|f| f.rel == rel).map(|f| f.size);
+        let index = &doc["index"];
+        legacy = index.get("packs").is_some();
+        for (rel, sha256) in &root.score_hashes {
+            let Some(size) = size_of(rel) else { continue };
+            let have = &index["scores"][rel];
+            if !(num_eq(have.get("size"), size as f64) && have["sha256"].as_str() == Some(sha256)) {
+                scores.push(json!({ "file": rel, "size": size, "sha256": sha256 }));
+            }
+        }
+        for p in inputs["packs"].as_array().into_iter().flatten() {
+            let (Some(rel), summary) = (p["rel"].as_str(), &p["summary"]) else { continue };
+            let Some(size) = size_of(rel).filter(|_| summary.is_object()) else { continue };
+            let have = &index["packSummaries"][rel];
+            if !(num_eq(have.get("size"), size as f64) && truthy(&have["summary"])) {
+                packs.push(json!({ "file": rel, "size": size, "summary": summary }));
+            }
+        }
+    }
+    let auto_map: Vec<&String> = [&inputs["syncData"], &inputs["tabSyncData"]]
+        .into_iter()
+        .filter_map(Value::as_object)
+        .flatten()
+        .filter(|(_, data)| {
+            !truthy(&data["error"])
+                && !(is_int(data.get("autoMapVersion")) && as_f64(data.get("autoMapVersion")).is_some_and(|v| v >= 1.0))
+                && data["points"].as_array().is_some_and(|p| p.iter().any(|p| p["source"].as_str() == Some("auto")))
+        })
+        .map(|(rel, _)| rel)
+        .collect();
+    if scores.is_empty() && packs.is_empty() && !legacy && auto_map.is_empty() {
+        return Value::Null;
+    }
+    json!({ "scores": scores, "packs": packs, "legacy": legacy, "autoMap": auto_map })
 }
 
 /// `known`: song folders the caller already holds a view of, by path, with the fingerprint it was built from; a folder whose fingerprint is still that is not read
@@ -55,11 +129,13 @@ pub fn run(source: &(dyn Source + Sync), state: Option<State>, known: &BTreeMap<
             return Ok(HashOutcome::Hash(sha.clone()));
         }
         if entry.remote_only && !source.fetch(path)? {
-            return Ok(HashOutcome::NeedsJs("not on this device".into()));
+            return Ok(HashOutcome::Unavailable("not on this device".into()));
         }
         let file = source.open(path).map_err(|e| format!("{path}: {e}"))?;
         sha256_hex(file).map(HashOutcome::Hash).map_err(|e| format!("{path}: {e}"))
     };
+    // A score that cannot be fetched or read is left without its hash (the view says `hashPending`), and the rest of the library is read
+    let hash_or_skip = |path: &str, entry: &Entry| -> Result<HashOutcome, String> { Ok(hash_one(path, entry).unwrap_or_else(HashOutcome::Unavailable)) };
 
     let song_json_entries: HashMap<String, Entry> = listing
         .iter()
@@ -78,7 +154,7 @@ pub fn run(source: &(dyn Source + Sync), state: Option<State>, known: &BTreeMap<
         Some(parsed.to_value(Some(&sj_entry.version)))
     };
 
-    let Some((result, needs_js)) = reconcile_with_batch(
+    let Some((result, _unread)) = reconcile_with_batch(
         listing,
         Options { range_read: true, cheap_list: true, state },
         &mut |to_hash| {
@@ -149,7 +225,7 @@ pub fn run(source: &(dyn Source + Sync), state: Option<State>, known: &BTreeMap<
                         let outcome = if let Some(sha) = indexed {
                             Ok(HashOutcome::Hash(sha))
                         } else {
-                            hash_one(&entry.path, entry)
+                            hash_or_skip(&entry.path, entry)
                         };
                         match outcome {
                             Ok(outcome) => {
@@ -181,9 +257,6 @@ pub fn run(source: &(dyn Source + Sync), state: Option<State>, known: &BTreeMap<
     )? else {
         return Ok(Finish::Cancelled);
     };
-    if let Some(first) = needs_js.first() {
-        return Ok(Finish::NeedsJs(format!("{}: {}", first.path, first.reason)));
-    }
     (emit.lock().unwrap())(Event::Reconciled(&result));
     let mut hashes = result.state.hashes.clone();
     let todo: Vec<usize> = result.roots.iter().enumerate().filter(|(_, r)| !r.hidden && r.kind != "both-markers").map(|(i, _)| i).collect();
@@ -224,12 +297,12 @@ pub fn run(source: &(dyn Source + Sync), state: Option<State>, known: &BTreeMap<
                         continue;
                     }
                     let preloaded = song_json_by_dir.lock().unwrap().remove(path);
-                    let inputs = match gather_song_inputs_with_song_json(i, &result.roots, source, &mut local_hashes, &mut local_hasher, &is_remote, preloaded) {
-                        Ok(v) => Ok(v),
-                        Err(Fail::NeedsJs(why)) | Err(Fail::Message(why)) => Err(why),
+                    let song = match gather_song_inputs(i, &result.roots, source, &mut local_hashes, &mut local_hasher, &is_remote, preloaded) {
+                        Ok(inputs) => Ok(finished_song(&result.roots[i], inputs)),
+                        Err(Fail::Unavailable(why)) | Err(Fail::Message(why)) => Err(why),
                     };
                     let mut em = emit.lock().unwrap();
-                    em(Event::Song { path, inputs });
+                    em(Event::Song { path, song });
                     let done = done_count.fetch_add(1, Ordering::Relaxed) + 1;
                     em(Event::Progress { done, total: todo.len() });
                 }
@@ -312,14 +385,14 @@ mod tests {
         std::fs::write(song_dir.join("song.json"), serde_json::to_vec(&song_json).unwrap()).unwrap();
 
         let src = CountingSource { inner: PathSource::new(&dir, false), opened: Mutex::new(Vec::new()) };
-        let mut gathered_packs = None;
+        let mut pack_ids = Value::Null;
         let finish = run(
             &src,
             None,
             &BTreeMap::new(),
             &mut |ev| {
-                if let Event::Song { inputs: Ok(v), .. } = ev {
-                    gathered_packs = v.get("packs").cloned();
+                if let Event::Song { song: Ok(v), .. } = ev {
+                    pack_ids = v["view"]["packIds"].clone();
                 }
             },
             &mut || false,
@@ -333,6 +406,68 @@ mod tests {
         assert_eq!(opened.iter().filter(|p| p.ends_with("Pack.mpak")).count(), 0);
         assert_eq!(opened.iter().filter(|p| p.ends_with("Changed.gp5")).count(), 1);
         assert_eq!(opened.iter().filter(|p| p.ends_with("song.json")).count(), 1);
-        assert_eq!(gathered_packs.unwrap()[0]["summary"]["id"], "p1");
+        assert_eq!(pack_ids, serde_json::json!(["p1"]));
+    }
+
+    #[test]
+    fn a_song_that_cannot_be_read_does_not_fail_the_library() {
+        struct Failing(PathSource);
+        impl Source for Failing {
+            fn list(&self) -> Result<Vec<Entry>, String> {
+                self.0.list()
+            }
+            fn open(&self, path: &str) -> std::io::Result<std::fs::File> {
+                if path.contains("Broken") {
+                    return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "no"));
+                }
+                self.0.open(path)
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("library-read-skip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for song in ["Broken", "Fine"] {
+            std::fs::create_dir_all(dir.join(song)).unwrap();
+            std::fs::write(dir.join(song).join("a.gp5"), song).unwrap();
+            std::fs::write(dir.join(song).join("song.json"), b"{}").unwrap();
+        }
+        let mut songs = std::collections::BTreeMap::new();
+        let finish = run(&Failing(PathSource::new(&dir, false)), None, &BTreeMap::new(), &mut |ev| {
+            if let Event::Song { path, song } = ev {
+                songs.insert(path.to_string(), song_message(path, song));
+            }
+        }, &mut || false).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(matches!(finish, Finish::Done { hashes } if hashes.len() == 1));
+        assert!(songs["Broken"]["error"].as_str().unwrap().contains("song.json"));
+        assert_eq!(songs["Fine"]["view"]["scores"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn upkeep_names_what_song_json_lacks() {
+        let dir = std::env::temp_dir().join(format!("library-read-upkeep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Song/sync")).unwrap();
+        std::fs::write(dir.join("Song/a.gp5"), b"score").unwrap();
+        std::fs::write(dir.join("Song/sync/auto.json"), br#"{"version":1,"anchorType":"bar","points":[{"source":"auto"}]}"#).unwrap();
+        std::fs::write(dir.join("Song/sync/done.json"), br#"{"version":1,"anchorType":"bar","autoMapVersion":1,"points":[{"source":"auto"}]}"#).unwrap();
+        std::fs::write(dir.join("Song/sync/hand.json"), br#"{"version":1,"anchorType":"bar","points":[{"source":"manual"}]}"#).unwrap();
+        std::fs::write(dir.join("Song/song.json"), br#"{"format":"majestictab_song","version":1,"sync":[{"file":"sync/auto.json"},{"file":"sync/done.json"},{"file":"sync/hand.json"}]}"#).unwrap();
+        let read = || {
+            let mut out = Value::Null;
+            run(&PathSource::new(&dir, false), None, &BTreeMap::new(), &mut |ev| {
+                if let Event::Song { song: Ok(v), .. } = ev {
+                    out = v["upkeep"].clone();
+                }
+            }, &mut || false).unwrap();
+            out
+        };
+        let first = read();
+        assert_eq!(first["scores"][0]["file"], "a.gp5");
+        assert_eq!(first["autoMap"], serde_json::json!(["sync/auto.json"]));
+        let index = serde_json::json!({ "scores": { "a.gp5": { "size": 5, "sha256": first["scores"][0]["sha256"] } } });
+        std::fs::write(dir.join("Song/song.json"), serde_json::to_vec(&serde_json::json!({ "format": "majestictab_song", "version": 1, "index": index })).unwrap()).unwrap();
+        let second = read();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(second.is_null(), "{second}");
     }
 }

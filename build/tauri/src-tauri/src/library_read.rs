@@ -1,14 +1,13 @@
-//! The library read, natively: the Tauri command the page calls (src/libraryReadNative.js). Listing, reconcile, hashing and the pack and JSON
-//! reading of every song folder run here, on a thread of their own, under the platform's background task (library_task.rs), so a first read of a
-//! large library goes on when the app is left. The merge (src/storage/songFolderMerge.js) stays in the page, which gets what it needs of each
-//! song as it is read. Anything Rust cannot read exactly as the page's code would is handed back (`needsJs`), and the page reads it as before.
+//! The library read, natively: the Tauri command the page calls (src/libraryReadNative.js). Listing, reconcile, hashing, the pack and JSON
+//! reading of every song folder and the merge of each into its view run here, on a thread of their own, under the platform's background task
+//! (library_task.rs), so a first read of a large library goes on when the app is left. The page gets each song's view as it is made.
 //!
-//! The page's cache is the cache: the state of the last read goes in and comes back (the format is the one the JavaScript read keeps, checked by
-//! tests/libraryReadParity.test.mjs), so nothing new is stored, and nothing of this reaches a pack or a backup.
+//! The page's cache is the cache: the state of the last read goes in and comes back, so nothing new is stored here, and nothing of this
+//! reaches a pack or a backup.
 
 use library_read::path_source::{MirrorSource, PathSource};
 use library_read::reconcile::State;
-use library_read::run::{run, Event, Finish};
+use library_read::run::{run, song_message, Event, Finish};
 use library_read::source::{Entry, Source};
 use library_read::task::{NoTask, Outcome, Reporter, TaskSink};
 use serde::Deserialize;
@@ -88,8 +87,8 @@ pub(crate) fn source_of(app: &AppHandle, place: Place) -> Result<Box<dyn Source 
     }
 }
 
-/// Reads the library. Sends `{ type: 'listed', found }`, `{ type: 'reconciled', result }`, `{ type: 'song', path, inputs | needsJs }` and
-/// `{ type: 'progress', done, total }` as it goes; returns `{ status: 'done', hashes }`, `{ status: 'needsJs', why }` or `{ status: 'cancelled' }`.
+/// Reads the library. Sends `{ type: 'listed', found }`, `{ type: 'reconciled', result }`, the song messages (run.rs `song_message`) and
+/// `{ type: 'progress', done, total }` as it goes; returns `{ status: 'done', hashes }` or `{ status: 'cancelled' }`.
 #[tauri::command]
 pub async fn library_read(app: AppHandle, place: Place, state: Option<State>, known: Option<BTreeMap<String, String>>, announce: Option<bool>, on_event: Channel<Value>) -> Result<Value, String> {
     let guard = Running::take().ok_or_else(|| "A library read is already running".to_string())?;
@@ -127,11 +126,8 @@ pub async fn library_read(app: AppHandle, place: Place, state: Option<State>, kn
                 Event::Reconciled(result) => {
                     let _ = on_event.send(json!({ "type": "reconciled", "result": result }));
                 }
-                Event::Song { path, inputs } => {
-                    let _ = on_event.send(match inputs {
-                        Ok(inputs) => json!({ "type": "song", "path": path, "inputs": inputs }),
-                        Err(why) => json!({ "type": "song", "path": path, "needsJs": why }),
-                    });
+                Event::Song { path, song } => {
+                    let _ = on_event.send(song_message(path, song));
                 }
                 Event::Progress { done, total } => {
                     reporter.lock().unwrap().progress(done, total);
@@ -146,11 +142,6 @@ pub async fn library_read(app: AppHandle, place: Place, state: Option<State>, kn
                 reporter.end(Outcome::Done);
                 on_event.send(json!({ "type": "done" })).map_err(|e| e.to_string())?;
                 Ok(json!({ "status": "done", "hashes": hashes, "channelDone": true }))
-            }
-            Ok(Finish::NeedsJs(why)) => {
-                // the page reads it all, with its own task
-                reporter.end(Outcome::Cancelled);
-                Ok(json!({ "status": "needsJs", "why": why }))
             }
             Ok(Finish::Cancelled) => {
                 reporter.end(Outcome::Cancelled);

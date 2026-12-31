@@ -1,6 +1,6 @@
-//! A `DocProvider` over a tree described in JSON, for tests and for tests/libraryReadParity.test.mjs: the parity test loads a folder into the
-//! JavaScript fake of the Android plugin (tests/storage/fakeAfs.mjs), dumps that fake's tree here, and the Rust read of it is compared with the
-//! JavaScript read of the fake. With `pipes`, a file is handed out as a socket, which cannot seek, like a file a cloud provider streams.
+//! A `DocProvider` over a tree described in JSON, for tests: a test loads a folder into the JavaScript fake of the Android plugin
+//! (tests/storage/fakeAfs.mjs), dumps that fake's tree here, and reads it (tests/nativeExport.test.mjs). With `pipes`, a file is handed out as
+//! a socket, which cannot seek, like a file a cloud provider streams.
 //!
 //! Tree: `{ "name", "dir": true, "mtime": ms, "children": [...] }` and files `{ "name", "dir": false, "mtime": ms, "hex": "<bytes>" }`.
 

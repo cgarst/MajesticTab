@@ -16,7 +16,7 @@ use std::io::Read;
 
 pub(crate) fn fail_str(f: Fail) -> String {
     match f {
-        Fail::Message(s) | Fail::NeedsJs(s) => s,
+        Fail::Message(s) | Fail::Unavailable(s) => s,
     }
 }
 

@@ -1,8 +1,7 @@
 // libraryReadNative.js
-// The page's side of the native library read (src-tauri/src/library_read.rs, the library-read crate): listing, reconcile, score hashes and the reading
-// of every song folder's packs and JSON files, on a thread of the app's own under the platform's background task, so a first read of a large library
-// goes on when the app is left. The merge (songFolderMerge.js) stays here. Anything the native side cannot read exactly as songFolderReconcile.js and
-// gatherSongInputs would, it hands back (`needsJs`), and the page reads that with its own code. The browser library never comes here.
+// The page's side of the native library read (src-tauri/src/library_read.rs, the library-read crate): listing, reconcile, score hashes, the reading
+// of every song folder's packs and JSON files and the merge of each into its view, on a thread of the app's own under the platform's background task,
+// so a first read of a large library goes on when the app is left. The browser library never comes here.
 //
 // It keeps nothing: the state of the last read (the page's cache) goes in and comes back. Nothing of it is a setting, and nothing reaches a pack.
 
@@ -15,11 +14,11 @@ export function nativePlaceOf(place) {
 }
 
 /**
- * The shape of what the native read gathers for a song folder, which the page saves per folder (folderLibrary.js, the cache database's `inputs` table) and uses
- * instead of reading the folder again while its fingerprint is the same. Raise it in the same change that alters what library-read's gather.rs returns,
- * or reads from a pack or JSON file differently: saved inputs of another format are dropped and read again.
+ * The shape of the view the native read makes of a song folder, which the page saves per folder (folderLibrary.js, the cache database's `inputs` table) and uses
+ * instead of reading the folder again while its fingerprint is the same. Raise it in the same change that alters what library-read's merge.rs or gather.rs
+ * returns, or reads from a pack or JSON file differently: saved views of another format are dropped and read again.
  */
-export const NATIVE_INPUTS_FORMAT = 5;
+export const NATIVE_VIEW_FORMAT = 6;
 
 let availability = null;
 /**
@@ -27,9 +26,9 @@ let availability = null;
  * @param place   from `nativePlaceOf`
  * @param state   the cache's state of the last read, or null
  * @param known   { path: fingerprint } of the song folders whose views the page holds: not read again while their fingerprint is the same
- * @param onEvent called with each message: { type: 'listed', found } | { type: 'reconciled', result } | { type: 'song', path, inputs | needsJs } | { type: 'progress', done, total }
+ * @param onEvent called with each message: { type: 'listed', found } | { type: 'reconciled', result } | { type: 'song', path, view, upkeep, usesBooks } or { type: 'song', path, error } | { type: 'progress', done, total }
  * @param options.announce  run under the platform's background task, with its notification (default true)
- * @returns {Promise<{ status: 'done', hashes } | { status: 'needsJs', why } | { status: 'cancelled' } | null>} null: no native read here
+ * @returns {Promise<{ status: 'done', hashes } | { status: 'cancelled' } | null>} null: no native read here
  */
 export async function nativeRead(place, state, known, onEvent, { announce = true } = {}) {
     const remote = globalThis.window?.__MT_REMOTE__;   // web access: the computer reads it

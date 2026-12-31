@@ -134,7 +134,7 @@ pub fn check_store_path(path: &str) -> Option<String> {
 }
 
 /// cyrb53, as layoutNames.js: a 53-bit change detector over UTF-16 code units (not a content hash).
-fn cyrb53(s: &str) -> String {
+pub fn cyrb53(s: &str) -> String {
     let (mut h1, mut h2) = (0xdead_beefu32 as i32, 0x41c6_ce57u32 as i32);
     for ch in s.encode_utf16() {
         h1 = (h1 ^ ch as i32).wrapping_mul(2654435761u32 as i32);

@@ -12,7 +12,7 @@ import { cleanLayoutName, uniqueName, foldName, RESERVED_TOP_LEVEL, RESERVED_IN_
 import { updateSongJson, putSongIndex } from './songJson.js';
 import { packSummaryOfBytes, slimSummary } from './packSyncs.js';
 import { sha256 } from '../mpak/core/index.js';
-import { isTextTabRel, textTabId } from './songFolderMerge.js';
+import { isTextTabRel, textTabId } from './songView.js';
 import { tabProvenance } from '../provenance.js';
 import { cleanVideoLinks } from '../videoLinks.js';
 

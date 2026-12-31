@@ -1,8 +1,8 @@
 //! The library read's way into a folder the person picked with the Android file picker. Android gives such a folder no path, only a content
 //! URI, so the read goes through tauri-plugin-android-fs, the same plugin the page uses (src/storage/safFolderStore.js): `read_dir` lists a folder
 //! (names, sizes and times in one query) and `open_file_readable` hands back a read-only file descriptor that `std::fs::File` can read. The rest
-//! of the read (library-read's `ProviderSource`) works on those two calls; what it does with them is checked against the JavaScript store by
-//! tests/libraryReadParity.test.mjs, over a fake of the plugin with the same listing rules.
+//! of the read (library-read's `ProviderSource`) works on those two calls; it lists the way the page's store does
+//! (tests/nativeExport.test.mjs runs it over a fake of the plugin).
 //!
 //! A document id is the JSON of the plugin's `FsUri`, so the read can hand it back to the plugin untouched.
 

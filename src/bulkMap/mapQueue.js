@@ -2,7 +2,7 @@
 // What automatic bulk mapping (mapRunner.js) can map, and its run: one tab after another, so audio decoding and alignment stay bounded.
 // No DOM; unit tested in tests/bulkMap.test.mjs.
 
-import { syncFor } from '../storage/songFolderMerge.js';
+import { syncFor } from '../storage/songView.js';
 
 // A score's format is its file extension, so every Guitar Pro version counts, not only `.gp`
 const GP_FORMATS = new Set(['gp', 'gp3', 'gp4', 'gp5', 'gpx']);

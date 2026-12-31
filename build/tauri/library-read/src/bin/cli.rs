@@ -1,5 +1,7 @@
-//! `library-read-cli reconcile|list|gather|read|export|bar-scores <root> [--state <file.json>] [--stubs]`: prints the reconcile (or just the listing) of a folder as JSON. Used by
-//! tests/libraryReadParity.test.mjs, which runs the same folder through the JavaScript reconcile and compares.
+//! `library-read-cli reconcile|list|read|merge|export|bar-scores <root> [--state <file.json>] [--stubs]`: prints the reconcile (or just the listing) of a folder as JSON. Used by
+//! the library tests (tests/storage/nativeReadHarness.mjs).
+//!
+//! `library-read-cli merge <inputs.json>` prints the view the merge makes of one folder's inputs (merge.rs `build_song_view`).
 //!
 //! `library-read-cli export <root> --views <file.json> --out <dir> [--played <file.json>] [--now <ms>]` and
 //! `bar-scores <root> --views <file.json>` run the bulk export, and `export-song` (the same flags, the first view, `--no-rig`) the
@@ -13,11 +15,17 @@ use library_read::source::Source;
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let command = args.get(1).map(String::as_str);
-    if !matches!(command, Some("reconcile" | "list" | "gather" | "read" | "export" | "export-song" | "bar-scores")) || args.len() < 3 {
-        eprintln!("usage: library-read-cli reconcile|list|gather|read|export|export-song|bar-scores <root> [--state <file.json>] [--stubs]");
+    if !matches!(command, Some("reconcile" | "list" | "read" | "merge" | "export" | "export-song" | "bar-scores")) || args.len() < 3 {
+        eprintln!("usage: library-read-cli reconcile|list|read|merge|export|export-song|bar-scores <root> [--state <file.json>] [--stubs]");
         std::process::exit(2);
     }
     let root = &args[2];
+    if command == Some("merge") {
+        let text = std::fs::read_to_string(root).expect("inputs file");
+        let input: serde_json::Value = serde_json::from_str(&text).expect("inputs json");
+        println!("{}", library_read::merge::build_song_view(&input));
+        return;
+    }
     let stubs = args.iter().any(|a| a == "--stubs");
     let state: Option<State> = args.iter().position(|a| a == "--state").map(|i| {
         let text = std::fs::read_to_string(&args[i + 1]).expect("state file");
@@ -51,20 +59,18 @@ fn main() {
     }
     if command == Some("read") {
         // the events of one whole read, as the app's channel carries them, then how it finished: for the library tests, which replay them to the page
-        use library_read::run::{run, Event, Finish};
+        use library_read::run::{run, song_message, Event, Finish};
         let known: std::collections::BTreeMap<String, String> = args.iter().position(|a| a == "--known").map(|i| serde_json::from_str(&std::fs::read_to_string(&args[i + 1]).expect("known file")).expect("known json")).unwrap_or_default();
         let mut events = Vec::new();
         let finish = run(source.as_ref(), state, &known, &mut |event| match event {
             Event::Listed(found) => events.push(serde_json::json!({ "type": "listed", "found": found })),
             Event::Hashed { .. } => {}
             Event::Reconciled(result) => events.push(serde_json::json!({ "type": "reconciled", "result": result })),
-            Event::Song { path, inputs: Ok(inputs) } => events.push(serde_json::json!({ "type": "song", "path": path, "inputs": inputs })),
-            Event::Song { path, inputs: Err(why) } => events.push(serde_json::json!({ "type": "song", "path": path, "needsJs": why })),
+            Event::Song { path, song } => events.push(song_message(path, song)),
             Event::Progress { done, total } => events.push(serde_json::json!({ "type": "progress", "done": done, "total": total })),
         }, &mut || false);
         let finish = match finish {
             Ok(Finish::Done { hashes }) => serde_json::json!({ "status": "done", "hashes": hashes }),
-            Ok(Finish::NeedsJs(why)) => serde_json::json!({ "status": "needsJs", "why": why }),
             Ok(Finish::Cancelled) => serde_json::json!({ "status": "cancelled" }),
             Err(e) => {
                 eprintln!("{e}");
@@ -74,36 +80,15 @@ fn main() {
         println!("{}", serde_json::json!({ "events": events, "finish": finish }));
         return;
     }
-    if command == Some("gather") {
-        // what the merge needs of every folder it would read: the inputs, or why the JavaScript has to read it (the same `run` the app uses)
-        use library_read::run::{run, Event, Finish};
-        let mut roots = Vec::new();
-        let mut handed = Vec::new();
-        let finish = run(source.as_ref(), state, &Default::default(), &mut |event| match event {
-            Event::Song { path, inputs: Ok(inputs) } => roots.push(serde_json::json!({ "path": path, "inputs": inputs })),
-            Event::Song { path, inputs: Err(why) } => roots.push(serde_json::json!({ "path": path, "needsJs": why })),
-            Event::Listed(_) | Event::Hashed { .. } | Event::Reconciled(_) | Event::Progress { .. } => {}
-        }, &mut || false);
-        match finish {
-            Ok(Finish::Done { hashes }) => println!("{}", serde_json::json!({ "roots": roots, "hashes": hashes, "reconcileNeedsJs": handed.drain(..).collect::<Vec<String>>() })),
-            Ok(Finish::NeedsJs(why)) => println!("{}", serde_json::json!({ "roots": [], "hashes": {}, "reconcileNeedsJs": [why] })),
-            Ok(Finish::Cancelled) => unreachable!(),
-            Err(e) => {
-                eprintln!("{e}");
-                std::process::exit(1)
-            }
-        }
-        return;
-    }
     let mut hasher = |path: &str, entry: &library_read::source::Entry| -> Result<HashOutcome, String> {
         if entry.remote_only {
-            return Ok(HashOutcome::NeedsJs("not on this device".into()));
+            return Ok(HashOutcome::Unavailable("not on this device".into()));
         }
         let file = source.open(path).map_err(|e| format!("{path}: {e}"))?;
         sha256_hex(file).map(HashOutcome::Hash).map_err(|e| format!("{path}: {e}"))
     };
     match reconcile(listing, Options { range_read: true, cheap_list: true, state }, &mut hasher) {
-        Ok((result, needs_js)) => println!("{}", serde_json::json!({ "result": result, "needsJs": needs_js })),
+        Ok((result, unread)) => println!("{}", serde_json::json!({ "result": result, "unread": unread })),
         Err(e) => {
             eprintln!("{e}");
             std::process::exit(1)

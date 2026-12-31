@@ -12,7 +12,7 @@ import { updateSongJson, stableStringify } from './storage/songJson.js';
 import { cleanLayoutName, uniqueName, foldName } from './storage/layoutNames.js';
 import { sha256 } from './mpak/core/index.js';
 import { saveStemsJson, newStemsJson } from './storage/stemsJson.js';
-import { stemGroupId, isTextTabId } from './storage/songFolderMerge.js';
+import { stemGroupId, isTextTabId } from './storage/songView.js';
 import { cleanProvenance } from './provenance.js';
 
 const dec = (b) => new TextDecoder().decode(b);

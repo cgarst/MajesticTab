@@ -96,14 +96,9 @@ test('backfillAutoMapVersion marks existing auto sync files in folder library as
     await writeText(store, `${songPath}/${v2Rel}`, JSON.stringify(v2Doc, null, 2));
 
     const roots = [{ kind: 'song', path: songPath, hidden: false }];
-    const inputsByPath = new Map([[songPath, {
-        inputs: {
-            syncData: { [autoRel]: structuredClone(autoDoc) },
-            tabSyncData: { [manualRel]: structuredClone(manualDoc), [v2Rel]: structuredClone(v2Doc) },
-        },
-    }]]);
+    const rows = new Map([[songPath, { upkeep: { autoMap: [autoRel, manualRel, v2Rel] } }]]);
 
-    const updated = await backfillAutoMapVersion(store, roots, inputsByPath);
+    const updated = await backfillAutoMapVersion(store, roots, rows);
     assert.equal(updated, 1);
 
     const diskAuto = JSON.parse(await readText(store, `${songPath}/${autoRel}`));
@@ -112,10 +107,10 @@ test('backfillAutoMapVersion marks existing auto sync files in folder library as
     assert.equal(diskAuto.autoMapVersion, 1);
     assert.equal(diskManual.autoMapVersion, undefined);
     assert.equal(diskV2.autoMapVersion, 2);
-    assert.equal(inputsByPath.get(songPath).inputs.syncData[autoRel].autoMapVersion, 1);
+    assert.deepEqual(rows.get(songPath).upkeep.autoMap, [manualRel, v2Rel], 'a marked file is not tried again');
 
     // Running again is a no-op
-    assert.equal(await backfillAutoMapVersion(store, roots, inputsByPath), 0);
+    assert.equal(await backfillAutoMapVersion(store, roots, rows), 0);
 
     // writeMappingFile writes autoMapVersion when passed and strips it when replaced by manual points
     const view = {

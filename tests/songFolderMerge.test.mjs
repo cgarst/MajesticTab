@@ -1,10 +1,12 @@
-// The runtime merge against memoryStore (stage 4): hand-dropped folders, packs read by range, loose files, song.json and sync/.
+// The runtime merge (build/tauri/library-read/src/merge.rs) over memoryStore, run through library-read-cli: hand-dropped folders, packs read by
+// range, loose files, song.json and sync/.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from './helpers/memoryStore.js';
-import { readStoreViews } from './storage/nativeReadHarness.mjs';
-import { loadSongView, buildSongView, syncFor } from '../src/storage/songFolderMerge.js';
-import { saveSongJson, newSongJson, updateSongJson } from '../src/storage/songJson.js';
+import { readStoreViews, mergeView } from './storage/nativeReadHarness.mjs';
+import { syncFor, stemGroupId } from '../src/storage/songView.js';
+import { slimSummary, isSyncStub } from '../src/storage/packSyncs.js';
+import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { newBookJson, saveBookJson } from '../src/storage/bookJson.js';
 import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
 
@@ -15,22 +17,21 @@ const hashFile = (store) => async (path) => sha256(await store.read(path));
 const F = 'Band/Album/Tune';
 const syncFile = (points, extra = {}) => JSON.stringify({ version: 1, recording: 'x', score: 'y', anchorType: 'bar', points, ...extra });
 const P = (...ms) => ms.map((timeMs, bar) => ({ timeMs, bar, occurrence: 0, pos: 0, source: 'manual' }));
-const fakeReader = (packs) => async (_store, { rel }) => { if (!packs[rel]) throw new Error('unreadable pack'); return packs[rel]; };
 
-async function load(store, path = F, deps = {}) {
-    const { result: r, inputsByPath } = await readStoreViews(store);
-    const root = r.roots.find((x) => x.path === path);
-    let inputs = inputsByPath.get(path);
-    if (deps.readPack) {
-        const packs = [];
-        for (const rel of root.parts.mpak) {
-            const f = root.files.find((x) => x.rel === rel);
-            try { packs.push({ rel, summary: await deps.readPack(store, { path: f.path, size: f.size, version: f.version, rel }) }); } catch (e) { packs.push({ rel, summary: null, error: e.message }); }
-        }
-        inputs = { ...inputs, packs };
+/**
+ * The view of the folder at `path`. `packs` ({ rel: summary }) stands in for what the packs hold, through song.json's `index.packSummaries`,
+ * which the read takes instead of opening a pack of the recorded size.
+ */
+async function load(store, path = F, { packs } = {}) {
+    if (packs) {
+        const file = `${path}/song.json`;
+        const doc = await store.stat(file) ? JSON.parse(new TextDecoder().decode(await store.read(file))) : newSongJson();
+        const packSummaries = {};
+        for (const [rel, summary] of Object.entries(packs)) packSummaries[rel] = { size: (await store.stat(`${path}/${rel}`)).size, summary };
+        await store.write(file, u8(JSON.stringify({ ...doc, index: { packSummaries } })));
     }
-    const bookRoot = deps.bookRoot ?? (root.parentBook ? r.roots.find((x) => x.path === root.parentBook) : null);
-    return { r, root, ...(loadSongView(root, { cache: deps.cache, bookRoot, inputs })) };
+    const { views } = await readStoreViews(store);
+    return { view: views[path] };
 }
 
 test('a hand-dropped folder with no song.json is a usable song: names from the folders, one score, unmapped audio, nothing written', async () => {
@@ -84,7 +85,7 @@ test('packs with different ids in one folder are one song, and the same score ha
     const s = await open({ [`${F}/a.mpak`]: 'x', [`${F}/b.mpak`]: 'y' });
     const a = pack();
     const b = pack({ id: 'p2', scores: [{ id: 'main', sha256: 'f'.repeat(64), format: 'gp5', path: 'score/b.gp5' }, { id: 'bass', sha256: '9'.repeat(64), format: 'gp5', path: 'score/bass.gp5' }], recordings: [] });
-    const { view } = await load(s, F, { readPack: fakeReader({ 'a.mpak': a, 'b.mpak': b }) });
+    const { view } = await load(s, F, { packs: { 'a.mpak': a, 'b.mpak': b } });
     assert.deepEqual(view.packIds.sort(), ['p1', 'p2']);
     assert.equal(view.scores.length, 2);
     const shared = view.scores.find((x) => x.sha256 === 'f'.repeat(64));
@@ -96,14 +97,14 @@ test('a loose score with the same sha256 as a pack score is the same score', asy
     const s = await open({ [`${F}/a.mpak`]: 'x', [`${F}/copy.gp5`]: 'same bytes' });
     const a = pack({ scores: [{ id: 's1', sha256: sha, format: 'gp5', path: 'score/a.gp5' }] });
     a.recordings = [];
-    const { view } = await load(s, F, { readPack: fakeReader({ 'a.mpak': a }) });
+    const { view } = await load(s, F, { packs: { 'a.mpak': a } });
     assert.equal(view.scores.length, 1);
     assert.deepEqual(view.scores[0].sources.map((x) => x.kind), ['pack', 'loose']);
 });
 
 test('the same YouTube video in two packs is one recording with its sync files; identical points are one sync', async () => {
     const s = await open({ [`${F}/a.mpak`]: 'x', [`${F}/b.mpak`]: 'y' });
-    const { view } = await load(s, F, { readPack: fakeReader({ 'a.mpak': pack(), 'b.mpak': pack({ id: 'p2' }) }) });
+    const { view } = await load(s, F, { packs: { 'a.mpak': pack(), 'b.mpak': pack({ id: 'p2' }) } });
     assert.equal(view.recordings.length, 1);
     assert.equal(view.recordings[0].syncs.length, 1);
     assert.equal(view.recordings[0].syncs[0].origins.length, 2, 'both origins are listed');
@@ -114,7 +115,7 @@ test('two sync files that disagree keep both recordings, no newest wins', async 
     const s = await open({ [`${F}/a.mpak`]: 'x', [`${F}/b.mpak`]: 'y' });
     const b = pack({ id: 'p2' });
     b.recordings[0].sync.s1 = JSON.parse(syncFile(P(0, 1200)));
-    const { view } = await load(s, F, { readPack: fakeReader({ 'a.mpak': pack(), 'b.mpak': b }) });
+    const { view } = await load(s, F, { packs: { 'a.mpak': pack(), 'b.mpak': b } });
     assert.equal(view.recordings.length, 2);
     const [main, alt] = view.recordings;
     assert.equal(alt.alternateSyncOf, main.id);
@@ -130,7 +131,7 @@ test('song.json plus sync/ files: the named sync file joins the pack recording o
     await saveSongJson(s, F, { base: null, next: { ...newSongJson(),
         recordings: [{ id: 'yt-abc123abc12', role: 'original', label: 'My pick', sources: [{ type: 'youtube', videoId: 'abc123abc12' }] }],
         sync: [{ recording: 'yt-abc123abc12', score: sha, file: 'sync/yt-abc.3f9a.json' }], selected: { original: 'yt-abc123abc12' } } });
-    const { view } = await load(s, F, { readPack: fakeReader({ 'a.mpak': pack() }) });
+    const { view } = await load(s, F, { packs: { 'a.mpak': pack() } });
     assert.equal(view.recordings.length, 1);
     assert.equal(view.recordings[0].id, 'yt-abc123abc12');
     assert.equal(view.recordings[0].label, 'My pick');
@@ -150,7 +151,7 @@ test('a recording id with a colon is kept exactly as given', async () => {
 test('removed hides what a pack provides, and nothing is removed from the pack', async () => {
     const s = await open({ [`${F}/a.mpak`]: 'x' });
     await saveSongJson(s, F, { base: null, next: { ...newSongJson(), removed: ['f'.repeat(64), 'yt:abc123abc12'] } });
-    const { view } = await load(s, F, { readPack: fakeReader({ 'a.mpak': pack() }) });
+    const { view } = await load(s, F, { packs: { 'a.mpak': pack() } });
     assert.deepEqual(view.scores, []);
     assert.deepEqual(view.recordings, []);
     assert.deepEqual(view.hidden, { scores: ['f'.repeat(64)], recordings: ['r1'] });
@@ -168,8 +169,8 @@ test('a re-saved score orphans its tab entry and sync file, which are listed and
 });
 
 test('a bar sync made for the default tab reads through to the other tabs', async () => {
-    const view = buildSongView({
-        path: F, files: [], parts: { scores: ['a.gp5', 'b.gp5'], audio: [], other: [], sync: [], mpak: [] },
+    const view = mergeView({
+        path: F, parts: { scores: ['a.gp5', 'b.gp5'], audio: [], other: [], sync: [], mpak: [] },
         scoreHashes: { 'a.gp5': 'a'.repeat(64), 'b.gp5': 'b'.repeat(64) },
         songJson: { doc: { ...newSongJson(), defaultTab: 'a'.repeat(64), recordings: [{ id: 'r', sources: [{ type: 'youtube', videoId: 'abc123abc12' }] }], sync: [{ recording: 'r', score: 'a'.repeat(64), file: 'sync/r.json' }] }, problems: [] },
         syncData: { 'sync/r.json': JSON.parse(syncFile(P(0, 500))) },
@@ -181,26 +182,9 @@ test('a bar sync made for the default tab reads through to the other tabs', asyn
 
 test('an unreadable pack still lets the folder list its other parts', async () => {
     const s = await open({ [`${F}/bad.mpak`]: 'not a zip', [`${F}/a.gp5`]: 'x' });
-    const { view } = await load(s, F, { readPack: fakeReader({}) });
+    const { view } = await load(s);
     assert.equal(view.scores.length, 1);
     assert.ok(view.problems.some((p) => p.code === 'pack-unreadable' && p.pack === 'bad.mpak'));
-});
-
-test('the song view is cached by fingerprint: an unchanged folder is not read again', async () => {
-    const s = await open({ [`${F}/a.mpak`]: 'x', [`${F}/sync/r.json`]: syncFile(P(0)) });
-    await saveSongJson(s, F, { base: null, next: newSongJson() });
-    let packReads = 0;
-    const readPack = async () => { packReads++; return pack(); };
-    const cache = new Map();
-    const first = await load(s, F, { readPack, cache });
-    assert.equal(first.fromCache, false);
-    const second = loadSongView(first.root, { cache, inputs: null });
-    assert.equal(second.fromCache, true);
-    assert.equal(packReads, 1);
-    await updateSongJson(s, F, (d) => { d.pinned = true; });
-    const third = await load(s, F, { readPack, cache });
-    assert.equal(third.fromCache, false);
-    assert.equal(third.view.pinned, true);
 });
 
 test('a real .mpak is read by range requests (the tail, not the whole file) through the native reader', async () => {
@@ -235,15 +219,14 @@ test('a book slice finds its PDF in the parent folder by sha256 and reports a mi
     await saveBookJson(s, B, { base: null, next: { ...newBookJson(), pdfs: { [sha]: { label: 'Vol 1', pages: 300 } } } });
     await saveSongJson(s, `${B}/Blackbird`, { base: null, next: { ...newSongJson(), song: { artist: 'The Beatles', album: 'White Album' }, tabs: { [sha]: { book: sha, startPage: 41, endPage: 43 } } } });
     await saveSongJson(s, `${B}/Gone`, { base: null, next: { ...newSongJson(), song: { artist: 'X', album: 'Y' }, tabs: { ['e'.repeat(64)]: { book: 'e'.repeat(64), startPage: 1, endPage: 2 } } } });
-    const { result: r, inputsByPath } = await readStoreViews(s);
-    const bookRoot = r.roots.find((x) => x.path === B);
-    const slice = loadSongView(r.roots.find((x) => x.path === `${B}/Blackbird`), { bookRoot, inputs: inputsByPath.get(`${B}/Blackbird`) });
-    assert.deepEqual([slice.view.artist, slice.view.album, slice.view.title], ['The Beatles', 'White Album', 'Blackbird']);
-    assert.deepEqual(slice.view.scores[0].sources, [{ kind: 'book', book: B, pdf: 'fake.pdf' }]);
-    assert.deepEqual(slice.view.scores[0].bookRange, { startPage: 41, endPage: 43, pdfFound: true });
-    const none = loadSongView(r.roots.find((x) => x.path === `${B}/Gone`), { bookRoot, inputs: inputsByPath.get(`${B}/Gone`) });
-    assert.ok(none.view.problems.some((p) => p.code === 'slice-needs-artist-and-album') === false);
-    const lost = loadSongView({ ...r.roots.find((x) => x.path === `${B}/Blackbird`), fingerprint: 'x' }, { bookRoot: { ...bookRoot, parts: { ...bookRoot.parts, scores: [], pdfs: [] } }, inputs: { ...inputsByPath.get(`${B}/Blackbird`), book: { ...inputsByPath.get(`${B}/Blackbird`).book, pdfs: [] } } }).view;
+    const { views } = await readStoreViews(s);
+    const slice = views[`${B}/Blackbird`];
+    assert.deepEqual([slice.artist, slice.album, slice.title], ['The Beatles', 'White Album', 'Blackbird']);
+    assert.deepEqual(slice.scores[0].sources, [{ kind: 'book', book: B, pdf: 'fake.pdf' }]);
+    assert.deepEqual(slice.scores[0].bookRange, { startPage: 41, endPage: 43, pdfFound: true });
+    assert.ok(views[`${B}/Gone`].problems.some((p) => p.code === 'slice-needs-artist-and-album') === false);
+    await s.delete(`${B}/fake.pdf`);
+    const lost = (await readStoreViews(s)).views[`${B}/Blackbird`];
     assert.ok(lost.problems.some((p) => p.code === 'book-pdf-missing'));
 });
 
@@ -254,9 +237,8 @@ test('a book folder is merged like a song from its non-PDF files; its PDFs are t
     const s = await open({ [`${B}/fake.pdf`]: pdf, [`${B}/Tune.gp5`]: 'score', [`${B}/take.flac`]: 'audio', [`${B}/photo.jpg`]: 'img' });
     await saveBookJson(s, B, { base: null, next: { ...newBookJson(), pdfs: { [sha]: { label: 'Vol 1' } } } });
     await saveSongJson(s, `${B}/Blackbird`, { base: null, next: { ...newSongJson(), song: { artist: 'The Beatles', album: 'White Album' }, tabs: { [sha]: { book: sha, startPage: 1, endPage: 2 } } } });
-    const { result: r, inputsByPath } = await readStoreViews(s);
-    const bookRoot = r.roots.find((x) => x.path === B);
-    const { view } = loadSongView(bookRoot, { inputs: inputsByPath.get(B) });
+    const { views } = await readStoreViews(s);
+    const view = views[B];
     assert.equal(view.kind, 'book');
     assert.deepEqual(view.pdfs, ['fake.pdf']);
     assert.equal(view.hasBookJson, true);
@@ -265,8 +247,7 @@ test('a book folder is merged like a song from its non-PDF files; its PDFs are t
     assert.deepEqual(view.unmapped, { audio: ['take.flac'], other: ['photo.jpg'] });
     assert.ok(!view.problems.some((p) => p.code === 'nothing-usable'));
     // the child folder is still a slice that finds the PDF
-    const slice = loadSongView(r.roots.find((x) => x.path === `${B}/Blackbird`), { bookRoot, inputs: inputsByPath.get(`${B}/Blackbird`) });
-    assert.equal(slice.view.scores[0].bookRange.pdfFound, true);
+    assert.equal(views[`${B}/Blackbird`].scores[0].bookRange.pdfFound, true);
 });
 
 test('a book with only its PDF has nothing usable to complain about', async () => {
@@ -305,7 +286,7 @@ test('the same score as a loose file, in a tab folder and in a pack is one score
     const s = await open({ [`${F}/song.json`]: JSON.stringify(newSongJson()), [`${F}/a.mpak`]: 'x', [`${F}/Loose.gp5`]: 'lead score', [`${F}/Lead/Lead.gp5`]: 'lead score' });
     const a = pack({ scores: [{ id: 's1', sha256: sha, format: 'gp5', path: 'score/a.gp5' }] });
     a.recordings = [];
-    const { view } = await load(s, F, { readPack: fakeReader({ 'a.mpak': a }) });
+    const { view } = await load(s, F, { packs: { 'a.mpak': a } });
     assert.equal(view.scores.length, 1);
     assert.deepEqual(view.scores[0].sources.map((x) => x.kind), ['pack', 'loose', 'tab-folder']);
 });
@@ -354,7 +335,7 @@ test('a tab folder mapping for an unknown recording is orphaned, an unreadable o
     const s = await open({ [`${F}/song.json`]: JSON.stringify(newSongJson()), [`${F}/a.mpak`]: 'x', [`${F}/Lead/Lead.gp5`]: 'lead score', [`${F}/Lead/sync/nope.json`]: mapping(P(0, 5), { recording: 'nope' }), [`${F}/Lead/sync/bad.json`]: '{"version":2}', [`${F}/Lead/sync/r1.json`]: mapping(P(0, 7), { recording: 'r1' }) });
     const a = pack({ scores: [{ id: 's1', sha256: sha, format: 'gp5', path: 'score/a.gp5' }] });
     a.recordings[0].sync = {};
-    const { view } = await load(s, F, { readPack: fakeReader({ 'a.mpak': a }) });
+    const { view } = await load(s, F, { packs: { 'a.mpak': a } });
     assert.deepEqual(view.orphaned.sync.map((o) => [o.file, o.reason]), [['Lead/sync/nope.json', 'unknown-recording']]);
     assert.ok(view.problems.some((p) => p.code === 'sync-file-unreadable' && p.file === 'Lead/sync/bad.json'));
     assert.equal(syncFor(view, 'r1', sha).data.points[1].timeMs, 7);
@@ -395,7 +376,7 @@ test('a pack with a nested stem layer and stemsComplete sets stemDefault and inh
             ],
         }],
     });
-    const { view } = await load(s, F, { readPack: fakeReader({ 'a.mpak': a }) });
+    const { view } = await load(s, F, { packs: { 'a.mpak': a } });
     assert.deepEqual(view.recordings.map((r) => [r.id, r.role, r.stemOf ?? null]), [['mix', 'original', null], ['vocals', 'stem', 'mix'], ['guitar', 'stem', 'mix']]);
     assert.equal(view.stemDefault?.lead, 'vocals');
     assert.deepEqual(view.stemDefault?.parts, [
@@ -427,4 +408,26 @@ test('a pack sync that is a list of bar times is kept raw at scan time and place
     const syncs = await read([{ barIndex: 0, occurrence: 0 }, { barIndex: 0, occurrence: 1 }]);
     assert.deepEqual(syncs[0].data.points, [{ timeMs: 1500, bar: 0, occurrence: 0, pos: 0 }, { timeMs: 3000, bar: 0, occurrence: 1, pos: 0 }]);
     assert.deepEqual(await read([{ barIndex: 0, occurrence: 0 }]), [], 'more times than bars: left out');
+});
+
+// ---- the rules the page holds too ----
+test('a stub in song.json and the same map read from a pack are one sync: merge.rs hashes it as packSyncs.js does', async () => {
+    const odd = [{ timeMs: 0.1, bar: 0, label: 'é \u{1d11e} "\\\n\u0001' }, { timeMs: 0.30000000000000004, bar: 1, '10': 1e21, '9': 1e-7, b: null, a: 123456789012.5 }];
+    for (const points of [P(0, 1000.25), odd, []]) {
+        const full = pack();
+        full.recordings[0].sync.s1.points = points;
+        const stub = slimSummary(full);
+        const view = mergeView({ path: F, parts: { scores: [], audio: [], other: [], sync: [], mpak: ['a.mpak', 'b.mpak'] }, packs: [{ rel: 'a.mpak', summary: stub }, { rel: 'b.mpak', summary: full }] });
+        assert.equal(view.recordings.length, 1);
+        assert.equal(view.recordings[0].syncs.length, 1);
+        assert.ok(isSyncStub(view.recordings[0].syncs[0].data));
+        assert.equal(view.recordings[0].syncs[0].points, points.length);
+    }
+});
+
+test('a stem group has the recording id the page\'s writes give it', () => {
+    for (const dir of ['Stems1', 'My stems', 'Stems \u{1d11e}', 'é', 'x'.repeat(41)]) {
+        const view = mergeView({ path: F, parts: { scores: [], audio: [], other: [], sync: [], mpak: [], stemGroups: [{ dir, stemsJson: `${dir}/stems.json`, audio: [] }] }, stemsData: { [dir]: { doc: { stems: [{ file: 'a.mp3' }] }, problems: [] } } });
+        assert.equal(view.recordings[0].id, stemGroupId(dir));
+    }
 });

@@ -1,6 +1,6 @@
 // tests/storage/nativeReadHarness.mjs
 // Runs library-read-cli over any JS FileStore (memory or fake IndexedDB) so Node tests exercise the real Rust
-// reconcile + gather without keeping a duplicate JS library parser in src/.
+// reconcile + gather + merge without keeping a duplicate JS library reader in src/.
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
@@ -9,7 +9,6 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createFolderLibrary } from '../../src/folderLibrary.js';
 import { createIndexedDbStore } from '../../src/storage/indexedDbStore.js';
-import { buildViewFromInputs } from '../../src/storage/songFolderMerge.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CRATE = path.join(ROOT, 'build/tauri/library-read');
@@ -128,62 +127,26 @@ export function createTestFolderLibrary(opts = {}) {
     return createFolderLibrary({ ...opts, createStore, nativeRead });
 }
 
-/** Runs Rust `reconcile` + `gather` over `store` and merges every root with `buildViewFromInputs`. */
+/** Reads `store` with the Rust read, once: the reconcile's result and each song folder's view by path. */
 export async function readStoreViews(store, { state = null } = {}) {
-    const cli = ensureCli();
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-native-views-'));
-    tempDirs.add(dir);
-    await syncStoreToDir(store, dir);
-    const byPath = new Map((await store.list('')).map((e) => [e.path, e]));
-    const args = ['read', dir];
-    if (state) {
-        const sf = path.join(dir, '.state.json');
-        await fsp.writeFile(sf, JSON.stringify(state));
-        args.push('--state', sf);
-    }
-    const run = spawnSync(cli, args, { encoding: 'utf8', maxBuffer: 1 << 28 });
-    if (run.status !== 0) throw new Error(run.stderr || `library-read-cli exited ${run.status}`);
-    const out = JSON.parse(run.stdout);
     let result = null;
-    const inputsByPath = new Map();
-    for (const e of out.events) {
-        if (e.type === 'reconciled') result = e.result;
-        else if (e.type === 'song' && e.inputs) inputsByPath.set(e.path, e.inputs);
-    }
-    if (result) {
-        for (const [p, t] of Object.entries(result.state?.table || {})) {
-            const se = byPath.get(p);
-            if (se) t.version = se.version;
-        }
-        for (const r of result.roots || []) {
-            for (const f of r.files || []) {
-                const se = byPath.get(f.path);
-                if (se) f.version = se.version;
-            }
-        }
-        for (const u of result.unfiled || []) {
-            const se = byPath.get(u.path);
-            if (se) u.version = se.version;
-        }
-        result.state = { ...result.state, hashes: out.finish?.hashes || result.state?.hashes || {} };
-    }
-    const byPathRoot = new Map((result?.roots || []).map((r) => [r.path, r]));
-    const booksOfAlbum = new Map();
-    for (const b of result?.roots || []) {
-        if (b.kind !== 'book') continue;
-        const m = /^(.*)\/Books\/[^/]+$/.exec(b.path);
-        if (m) (booksOfAlbum.get(m[1]) || booksOfAlbum.set(m[1], []).get(m[1])).push(b);
-    }
     const views = {};
-    for (const r of result?.roots || []) {
-        if (r.hidden) continue;
-        const inputs = inputsByPath.get(r.path) || (r.kind === 'both-markers' ? { songJson: null, packs: [], syncData: {}, tabSyncData: {}, stemsData: {}, bookDoc: null, book: null, albumBooks: [] } : null);
-        if (!inputs) continue;
-        const bookRoot = r.parentBook ? byPathRoot.get(r.parentBook) : null;
-        const albumBookRoots = !r.parentBook && r.kind !== 'book' ? booksOfAlbum.get(r.path.slice(0, r.path.lastIndexOf('/'))) || [] : [];
-        views[r.path] = buildViewFromInputs(r, inputs, { bookRoot, albumBookRoots });
-    }
-    return { result, views, inputsByPath, finish: out.finish };
+    const finish = await cliNativeRead(() => store)(null, state, {}, (e) => {
+        if (e.type === 'reconciled') result = e.result;
+        else if (e.type === 'song' && e.view) views[e.path] = e.view;
+    });
+    if (result) result.state = { ...result.state, hashes: finish?.hashes || result.state?.hashes || {} };
+    // the read lists no view for a folder with both markers (the page shows it as a flag); the upkeep tests look at one all the same
+    for (const r of result?.roots || []) if (r.kind === 'both-markers' && !r.hidden) views[r.path] = mergeView({ path: r.path, files: r.files, parts: r.parts, scoreHashes: r.scoreHashes });
+    return { result, views, finish };
+}
+
+/** The view the merge makes of one folder's inputs (merge.rs `build_song_view`), for cases made by hand. */
+export function mergeView(input) {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mt-merge-')), 'inputs.json');
+    tempDirs.add(path.dirname(file));
+    fs.writeFileSync(file, JSON.stringify({ kind: 'song', files: [], songJson: null, packs: [], syncData: {}, tabSyncData: {}, stemsData: {}, scoreHashes: {}, bookDoc: null, book: null, albumBooks: [], ...input }));
+    return cliJson(['merge', file]);
 }
 
 const cliJson = (args) => {

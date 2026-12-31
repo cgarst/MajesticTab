@@ -21,7 +21,7 @@ import { classifyUnmapped, classifyUnfiled, instrumentFromName } from './storage
 import { scanUpkeep } from './storage/upkeepScan.js';
 import { keepFile } from './storage/libraryRecords.js';
 import { saveStemsJson, newStemsJson } from './storage/stemsJson.js';
-import { stemGroupId } from './storage/songFolderMerge.js';
+import { stemGroupId } from './storage/songView.js';
 import { cleanLayoutName, foldName, uniqueName } from './storage/layoutNames.js';
 
 const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);

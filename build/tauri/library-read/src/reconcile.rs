@@ -1,13 +1,13 @@
 //! Reconcile: a port of src/storage/songFolderReconcile.js. Reads a store's listing and says what is in it as the song-folder layout
 //! sees it: songs, books, containers, flagged folders, per-song fingerprints from the listing, score hashes, and folders moved outside
 //! the app. The JavaScript file is the specification; its header comment explains every rule. This keeps its structure and names so
-//! the two stay easy to compare, and tests/libraryReadParity.test.mjs checks that they give the same result on the same folders.
+//! the two stay easy to compare.
 //!
 //! Differences, all deliberate:
 //!  - It takes the listing (a `Vec<Entry>`) instead of a store, and has no change-feed path: a store with a feed (a cloud drive) is
 //!    not read here, and neither is the cloud-only view, which turns the feed off. A listing is always the full truth.
-//!  - A score whose bytes are not on the device (`remote_only`) is not read: the hasher answers `NeedsJs` and the caller reads that
-//!    song with the JavaScript code, which knows how to bring the file down.
+//!  - A score whose bytes are not on the device (`remote_only`) and cannot be fetched is not read: the hasher answers `Unavailable` and
+//!    the score has no hash until a later read finds the file.
 //!  - Listing order is the OS's, so this sorts the listing by UTF-16 path order. Arrays whose order JavaScript took from the listing
 //!    (`files`, `unfiled`, name-problem `names`, unreadable issues) can therefore differ in order only; nothing reads them by position.
 
@@ -58,12 +58,12 @@ pub struct Options {
 
 pub enum HashOutcome {
     Hash(String),
-    /// The bytes are not on this device, or Rust cannot read them: the song is read with the JavaScript code
-    NeedsJs(String),
+    /// The bytes are not on this device, or cannot be read: the score is left without a hash
+    Unavailable(String),
 }
 
 #[derive(Debug, Serialize, PartialEq)]
-pub struct NeedsJs {
+pub struct Unread {
     pub path: String,
     pub reason: String,
 }
@@ -260,11 +260,11 @@ fn under<'a>(roots: &'a HashMap<String, Root>, path: &str) -> Option<&'a Root> {
     None
 }
 
-pub fn reconcile(listing: Vec<Entry>, opts: Options, hasher: &mut dyn FnMut(&str, &Entry) -> Result<HashOutcome, String>) -> Result<(Reconciled, Vec<NeedsJs>), String> {
+pub fn reconcile(listing: Vec<Entry>, opts: Options, hasher: &mut dyn FnMut(&str, &Entry) -> Result<HashOutcome, String>) -> Result<(Reconciled, Vec<Unread>), String> {
     reconcile_with_progress(listing, opts, &mut |_| {}, hasher)
 }
 
-pub fn reconcile_with_progress(listing: Vec<Entry>, opts: Options, on_hash_total: &mut dyn FnMut(usize), hasher: &mut dyn FnMut(&str, &Entry) -> Result<HashOutcome, String>) -> Result<(Reconciled, Vec<NeedsJs>), String> {
+pub fn reconcile_with_progress(listing: Vec<Entry>, opts: Options, on_hash_total: &mut dyn FnMut(usize), hasher: &mut dyn FnMut(&str, &Entry) -> Result<HashOutcome, String>) -> Result<(Reconciled, Vec<Unread>), String> {
     let mut prehashed: HashMap<String, HashOutcome> = HashMap::new();
     reconcile_with_batch(listing, opts, &mut |to_hash| {
         on_hash_total(to_hash.len());
@@ -280,7 +280,7 @@ pub fn reconcile_with_batch(
     listing: Vec<Entry>,
     opts: Options,
     batch_hasher: &mut dyn FnMut(&[(String, Entry, Option<String>)]) -> Result<Option<HashMap<String, HashOutcome>>, String>,
-) -> Result<Option<(Reconciled, Vec<NeedsJs>)>, String> {
+) -> Result<Option<(Reconciled, Vec<Unread>)>, String> {
     let state = opts.state;
     let mut table: BTreeMap<String, TableEntry> = BTreeMap::new();
     let mut listing = listing;
@@ -391,7 +391,7 @@ pub fn reconcile_with_batch(
     let prev = state.as_ref().unwrap_or(&empty);
     let mut hashes = prev.hashes.clone();
     let mut live_hash_keys: HashSet<String> = HashSet::new();
-    let mut needs_js: Vec<NeedsJs> = Vec::new();
+    let mut unread: Vec<Unread> = Vec::new();
     let mut list: Vec<&Root> = roots.values().collect();
     list.sort_by(|a, b| cmp16(&a.path, &b.path));
     let mut by_fold: Vec<(String, Vec<usize>)> = Vec::new();
@@ -611,7 +611,7 @@ pub fn reconcile_with_batch(
                             HashOutcome::Hash(h) => {
                                 hashes.insert(key.clone(), h);
                             }
-                            HashOutcome::NeedsJs(reason) => needs_js.push(NeedsJs { path: f.e.path.clone(), reason }),
+                            HashOutcome::Unavailable(reason) => unread.push(Unread { path: f.e.path.clone(), reason }),
                         }
                     }
                 }
@@ -723,5 +723,5 @@ pub fn reconcile_with_batch(
         state: State { table, token: None, songs: next_songs, hashes },
         roots: out_roots,
     };
-    Ok(Some((result, needs_js)))
+    Ok(Some((result, unread)))
 }

@@ -4,7 +4,7 @@
 // folder library is on (folderLibrary.enabled: this device keeps a library) AND the id looks like a path; otherwise it returns null at once and the caller's old
 // branch runs unchanged. Nothing here writes, migrates or opens a store. The library it reads is `window.majesticFolderLibrary`
 // (installed by installFolderLibraryHook), or one passed in for tests.
-import { syncFor as mergeSyncFor } from './storage/songFolderMerge.js';
+import { syncFor as mergeSyncFor } from './storage/songView.js';
 import { hasBarTimeSyncs, resolveBarTimeSyncs } from './storage/barTimeSyncs.js';
 import { coverUrlOf } from './folderLibraryMusicBrainz.js';
 import { readEmbeddedSyncCache } from './storage/embeddedAudioCache.js';
@@ -114,7 +114,7 @@ export async function fileForPath(path, tabRef = null, lib = getFolderLibrary(),
             return typeof lib.readFile === 'function' ? await lib.readFile(otherRef.path).catch(() => null) : null;
         });
     }
-    // a text or PDF tab's synth MIDI kept beside it in the folder (see songFolderMerge)
+    // a text or PDF tab's synth MIDI kept beside it in the folder (see library-read's merge.rs)
     if (!isBook && v.synthMidi && ['txt', 'pdf'].includes(r.score?.format)) {
         try { const midi = await lib.readFile(`${path}/${v.synthMidi}`); if (midi) { file.synthMidiBytes = midi; file.synthMidiName = baseName(v.synthMidi); } } catch { /* plays with the app's synth */ }
     }

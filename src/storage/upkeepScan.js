@@ -5,7 +5,7 @@
 //
 // Input
 //   reconciled  the `reconcile(...)` result (roots, unfiled, issues, state.table, flags)
-//   views       { [root path]: view } or a Map: the `buildSongView`/`loadSongView` views (they know song.json's `ignored`, its entries and sync names)
+//   views       { [root path]: view } or a Map: the library read's song views (they know song.json's `ignored`, its entries and sync names)
 //   folders     optional: every folder path the store reports, for stores that list folders (a file listing cannot show an empty one); without it no
 //               empty folder is found
 //

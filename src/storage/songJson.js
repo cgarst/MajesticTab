@@ -69,7 +69,7 @@ export function parseSongJson(text) {
     if (doc.selected !== undefined && !isObj(doc.selected)) { problems.push('selected-not-an-object'); doc.selected = {}; }
     if (doc.song !== undefined && !isObj(doc.song)) { problems.push('song-not-an-object'); delete doc.song; }
     for (const key of Object.keys(doc.tabs)) {
-        const known = SHA256.test(key) || /^file:[^/]+$/.test(key);   // a loose text tab is keyed by its name (`file:<name>`), see songFolderMerge.textTabId
+        const known = SHA256.test(key) || /^file:[^/]+$/.test(key);   // a loose text tab is keyed by its name (`file:<name>`), see songView.textTabId
         if (!known && !isObj(doc.tabs[key])) problems.push(`tab-entry-not-an-object:${key}`);
         else if (!known) problems.push(`tab-key-not-sha256:${key}`);
     }

@@ -1,4 +1,4 @@
-// Folders for the library-read parity test (tests/libraryReadParity.test.mjs). Contents are made-up bytes, never tabs.
+// Folders for the native library read's tests (tests/libraryReadNative.test.mjs). Contents are made-up bytes, never tabs.
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 
