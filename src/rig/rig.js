@@ -511,6 +511,7 @@ export async function initRig() {
     const row = $('rigPill');
     if (!row) return;
     row.style.display = '';
+    for (const id of ['rigControlsRow', 'rigPresetControlsRow']) $(id)?.style.removeProperty('display');
     $('rigToggleBtn').addEventListener('click', openRigModal);
     $('rigModalCloseBtn').addEventListener('click', closeRigModal);
     const modal = $('rigModal');

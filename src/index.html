@@ -337,6 +337,7 @@
     <button class="tools-item" id="rigToggleBtn" type="button" role="menuitem">
       <i class="bi-sliders"></i>
       <span class="tools-item-text"><span>Guitar rig</span><small id="rigStatusLabel">Play through amp captures</small></span>
+      <kbd>A</kbd>
     </button>
   </div>
 
@@ -344,6 +345,7 @@
     <button class="tools-item" id="jamToggleBtn" type="button" role="menuitem" title="Jam mode (play together)">
       <i class="bi-people-fill"></i>
       <span class="tools-item-text"><span>Jam mode</span><small id="jamStatusLabel">Host or join on your network</small></span>
+      <kbd>J</kbd>
     </button>
   </div>
 
@@ -1701,6 +1703,18 @@
             <div class="srow controls-ref-row">
               <div class="st"><b>Toggle circle of fifths</b></div>
               <div class="sc controls-ref-keys"><span class="badge-key">O</span></div>
+            </div>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Toggle Jam mode</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">J</span></div>
+            </div>
+            <div class="srow controls-ref-row" id="rigControlsRow" style="display:none;">
+              <div class="st"><b>Toggle guitar rig</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">A</span></div>
+            </div>
+            <div class="srow controls-ref-row" id="rigPresetControlsRow" style="display:none;">
+              <div class="st"><b>Guitar rig preset</b><span>While the rig is on</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">Alt</span> <span class="badge-key">1</span> <span class="badge-key">2</span> <span class="badge-key">3</span></div>
             </div>
           </div>
         </div>

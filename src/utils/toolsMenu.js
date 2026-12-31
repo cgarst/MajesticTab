@@ -3,7 +3,7 @@
 // element ids, so the modules that bind to them work unchanged. This file adds:
 //   - open / close / placement of the menu
 //   - a live Jam session pill and a status dot on the Tools button
-//   - keyboard shortcuts for Tuner (T), Chord library (C), Scales (S), and Circle of fifths (O)
+//   - keyboard shortcuts for Tuner (T), Chord library (C), Scales (S), Circle of fifths (O), Jam (J) and Guitar rig (A, for amp)
 // The playback dock is always on, and there is no pinned tool: the bar has fixed labelled buttons.
 
 import { updateGlobalAudioControls } from './navigationUtils.js';
@@ -129,7 +129,7 @@ export function initToolsMenu() {
         });
     });
 
-    // ---- Keyboard shortcuts (T: Tuner, C: Chords, S: Scales, O: Circle) ---------------
+    // ---- Keyboard shortcuts (T: Tuner, C: Chords, S: Scales, O: Circle, J: Jam, A: Rig)  -----
 
     const isTypingTarget = (el) => Boolean(el) && (
         (el.tagName === 'INPUT' && !['radio', 'checkbox', 'button', 'submit', 'range'].includes(el.type)) ||
@@ -152,6 +152,19 @@ export function initToolsMenu() {
             const tunerOpen = $('tunerToggleBtn')?.classList.contains('active');
             if (tunerOpen) (await import('../tuner/tuner.js')).closeTunerModal();
             else if (!document.body.classList.contains('modal-open')) $('tunerToggleBtn')?.click();
+            return;
+        }
+
+        if (key === 'j' || key === 'a') {
+            const [row, button, modal] = key === 'j' ? ['jamPill', 'jamToggleBtn', 'jamModal'] : ['rigPill', 'rigToggleBtn', 'rigModal'];
+            // Not where the tool does not exist, and not while tapping out a recording's sync
+            if (!$(row) || $(row).style.display === 'none' || document.body.classList.contains('sync-mode')) return;
+            const open = $(modal) && $(modal).style.display === 'flex';
+            if (!open && document.body.classList.contains('modal-open')) return;
+            e.preventDefault();
+            if (isOpen()) closeMenu();
+            if (key === 'a' && open) (await import('../rig/rig.js')).closeRigModal();
+            else $(button)?.click(); // Jam's own button also closes it
             return;
         }
 
