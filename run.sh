@@ -8,8 +8,8 @@
 # The restore happens once per run, before the library opens; the dev watcher's relaunches don't repeat it.
 #
 # On immutable systems (SteamOS, Fedora Atomic, Bazzite, other ostree images) the host has no Node, Rust or WebKitGTK
-# headers and its root is read-only, so this re-runs itself inside the GNOME SDK Flatpak, the same runtime (and WebKitGTK)
-# the Flatpak build uses. Everywhere else it runs directly and needs Node, Rust and Tauri's Linux libraries installed.
+# headers and its root is read-only, so this re-runs itself inside the distrobox container named majestictab-dev (setup:
+# CONTRIBUTING.md). Everywhere else it runs directly and needs Node, Rust and Tauri's Linux libraries installed.
 set -e
 cd "$(dirname "$(readlink -f "$0")")"
 ROOT="$PWD"
@@ -28,8 +28,8 @@ for arg in "$@"; do
   esac
 done
 
-# Resolve the backup on the host, before any Flatpak re-exec, so the sandbox is given the file and its folder.
-# (Inside the Flatpak this script runs again with no options and the resolved values already in the environment.)
+# Resolve the backup on the host, before entering the container, whose home folder may be another one.
+# (In the container this script runs again with no options and the resolved values already in the environment.)
 if [ -n "$RESTORE" ]; then
   if [ "$RESTORE" = newest ]; then
     BACKUP_DIR="${MAJESTICTAB_BACKUP_DIR:-$HOME/Downloads}"
@@ -60,38 +60,22 @@ is_immutable() {
   grep -qiE '^(ID|ID_LIKE)=.*steamos' /etc/os-release 2>/dev/null
 }
 
-if [ ! -e /.flatpak-info ] && [ "$(uname -s)" = Linux ] && is_immutable; then
-  RUNTIME=org.gnome.Sdk//51
-  if ! flatpak info "$RUNTIME" >/dev/null 2>&1 \
-    || ! flatpak list --columns=application | grep -qx org.freedesktop.Sdk.Extension.node26 \
-    || ! flatpak list --columns=application | grep -qx org.freedesktop.Sdk.Extension.rust-stable \
-    || ! flatpak list --columns=application | grep -qx org.freedesktop.Sdk.Extension.llvm22; then
-    echo "Missing Flatpak SDK pieces. Install them with:" >&2
-    echo "  flatpak install flathub org.gnome.Sdk//51 org.freedesktop.Sdk.Extension.node26 org.freedesktop.Sdk.Extension.rust-stable org.freedesktop.Sdk.Extension.llvm22" >&2
+BOX=majestictab-dev
+
+if [ "$(uname -s)" = Linux ] && is_immutable; then
+  if ! command -v distrobox >/dev/null 2>&1 \
+    || ! distrobox list | awk -F'|' -v box="$BOX" '{ gsub(/ /, "", $2) } $2 == box { found = 1 } END { exit !found }'; then
+    echo "Immutable system detected, and there is no distrobox container named $BOX to run in." >&2
+    echo "Set one up once: see \"Immutable Linux\" in CONTRIBUTING.md." >&2
     exit 1
   fi
-  CACHE="$HOME/.cache/majestictab-dev"   # Cargo and npm downloads, so the next run isn't cold
-  mkdir -p "$CACHE/cargo" "$CACHE/npm"
-  DATA="$HOME/.local/share/majestictab-dev"   # the dev build's data; the sandbox's own home is gone when it exits
-  mkdir -p "$DATA"
-  echo "Immutable system detected: running inside the GNOME SDK Flatpak."
-  RESTORE_ARGS=()
-  if [ -n "${MAJESTICTAB_RESTORE_BACKUP:-}" ]; then
-    RESTORE_ARGS=(
-      --filesystem="$(dirname "$MAJESTICTAB_RESTORE_BACKUP"):ro"
-      --env=MAJESTICTAB_RESTORE_BACKUP="$MAJESTICTAB_RESTORE_BACKUP"
-      --env=MAJESTICTAB_RESTORE_TOKEN="$MAJESTICTAB_RESTORE_TOKEN"
-    )
-  fi
-  exec flatpak run "${RESTORE_ARGS[@]}" \
-    --share=network --share=ipc --socket=wayland --socket=fallback-x11 --socket=pulseaudio --device=dri --device=input \
-    --filesystem=xdg-run/pipewire-0 --env=LIBCLANG_PATH=/usr/lib/sdk/llvm22/lib --env=CLANG_PATH=/usr/lib/sdk/llvm22/bin/clang \
-    --filesystem="$ROOT" --filesystem="$CACHE" --filesystem="$DATA" --env=XDG_DATA_HOME="$DATA" \
-    --env=PATH=/usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node26/bin:/usr/bin \
-    --env=CARGO_HOME="$CACHE/cargo" --env=npm_config_cache="$CACHE/npm" \
-    --env=WEBKIT_INSPECTOR_SERVER="$WEBKIT_INSPECTOR_SERVER" --env=GST_DEBUG="$GST_DEBUG" \
-    ${JSC_useJIT:+--env=JSC_useJIT="$JSC_useJIT"} \
-    --command=bash "$RUNTIME" -c "cd '$ROOT' && ./run.sh"
+  echo "Immutable system detected: running inside the $BOX distrobox container."
+  exec distrobox enter "$BOX" -- "$ROOT/run.sh"
+fi
+
+# Build output made in the container is kept in its own home, apart from anything the host or another system built here
+if [ "${CONTAINER_ID:-}" = "$BOX" ]; then
+  export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/target}"
 fi
 
 # The app's data belongs to the address it is served from (localhost:1430). When that port is taken, tauri dev quietly

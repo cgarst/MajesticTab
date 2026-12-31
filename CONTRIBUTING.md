@@ -46,6 +46,22 @@ Install Node.js, Rust, and the platform prerequisites listed in the [Tauri v2 gu
 
 This prepares the vendored local frontend (`build/tauri/frontend-dist/`) and runs `npm run tauri:dev -- --features debug-tools` with web inspector devtools enabled.
 
+#### Immutable Linux
+
+On SteamOS, Fedora Atomic, Bazzite and other immutable systems, `./run.sh` runs the app inside a [distrobox](https://distrobox.it) container named `majestictab-dev`. Set it up once:
+
+```bash
+distrobox create --name majestictab-dev --image docker.io/library/ubuntu:26.04 --home ~/distrobox/majestictab-dev
+distrobox enter majestictab-dev -- sudo apt-get update
+distrobox enter majestictab-dev -- sudo apt-get install -y build-essential curl file pkg-config lsof patchelf xdg-utils \
+  libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libasound2-dev libpipewire-0.3-dev \
+  libclang-dev adwaita-icon-theme nodejs npm rustup gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+  gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav gstreamer1.0-pulseaudio pipewire-alsa
+distrobox enter majestictab-dev -- rustup default stable
+```
+
+The container has its own home folder, so the dev app's data and build output stay apart from the rest of your system.
+
 To test with your own library data, `./run.sh --restore-backup` automatically imports the newest `.mtbackup` archive from `~/Downloads` when the dev app starts.
 
 ---
