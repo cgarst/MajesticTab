@@ -1,6 +1,6 @@
 //! The engine on a sound card. Input and output are opened apart, so the audio crosses a small ring between them.
-//! Windows has its own WASAPI back end (live/wasapi.rs) and, with the `asio` feature, ASIO (live/asio.rs). The other
-//! platforms use cpal (live/portable.rs), which the ASIO back end runs on too.
+//! Windows has its own WASAPI back end (live/wasapi.rs) and, with the `asio` feature, ASIO (live/asio.rs), and Android
+//! uses AAudio (live/aaudio.rs). The other platforms use cpal (live/portable.rs), which the ASIO back end runs on too.
 
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
@@ -100,10 +100,13 @@ impl Control {
     }
 }
 
+#[cfg(target_os = "android")]
+#[path = "live/aaudio.rs"]
+mod aaudio;
 #[cfg(all(windows, feature = "asio"))]
 #[path = "live/asio.rs"]
 mod asio;
-#[cfg(any(not(windows), feature = "asio"))]
+#[cfg(any(not(any(windows, target_os = "android")), all(windows, feature = "asio")))]
 #[path = "live/portable.rs"]
 mod portable;
 #[cfg(windows)]
@@ -152,19 +155,22 @@ pub fn devices() -> Result<(Vec<Device>, Vec<Device>), String> {
         }
         Ok((inputs, outputs))
     }
-    #[cfg(not(windows))]
+    // The system routes the devices (see aaudio.rs)
+    #[cfg(target_os = "android")]
+    return Ok(Default::default());
+    #[cfg(not(any(windows, target_os = "android")))]
     portable::devices()
 }
 
 /// The system's default output, which the app plays on: an exclusive rig would silence it there, and on macOS the rig
 /// shares it. Empty when there is none, where the app's sound can be moved
-/// (Linux), or where the system chooses (iOS).
+/// (Linux), or where the system chooses (iOS, Android).
 pub fn default_output() -> String {
     #[cfg(windows)]
     return wasapi::default_output();
     #[cfg(target_os = "macos")]
     return portable::default_output();
-    #[cfg(any(target_os = "linux", target_os = "ios"))]
+    #[cfg(any(target_os = "linux", target_os = "ios", target_os = "android"))]
     String::new()
 }
 
@@ -183,7 +189,9 @@ fn open(capture: Capture, playback: Playback, options: &Options) -> Result<(Stre
         #[cfg(not(feature = "asio"))]
         Err("This build has no ASIO".into())
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "android")]
+    return aaudio::start(capture, playback, options);
+    #[cfg(not(any(windows, target_os = "android")))]
     portable::start(capture, playback, options)
 }
 

@@ -508,8 +508,11 @@ if (target === 'android') {
   let appGradle = await readFile(appGradlePath, 'utf8');
   if (!appGradle.includes('androidx.window:window:')) {
     appGradle = appGradle.replace(/^dependencies \{\r?\n/m, (head) => `${head}    implementation("androidx.window:window:1.4.0")\n    implementation("androidx.window:window-java:1.4.0")\n`);
-    await writeFile(appGradlePath, appGradle);
   }
+  // `android init` writes the minimum version once, so a project from an earlier build keeps the old one.
+  const { minSdkVersion } = JSON.parse(await readFile(path.join(tauriDir, 'src-tauri', 'tauri.android.conf.json'), 'utf8')).bundle.android;
+  appGradle = appGradle.replace(/minSdk = \d+/, `minSdk = ${minSdkVersion}`);
+  await writeFile(appGradlePath, appGradle);
   // Foreground service for long-running sync, backup/restore, and stem splitting progress notifications.
   await cp(path.join(tauriDir, 'android-BackgroundTaskService.kt'), path.join(androidPackageDir, 'BackgroundTaskService.kt'));
   // Media entry (notification, lock screen and headset buttons) for the sound the page plays.

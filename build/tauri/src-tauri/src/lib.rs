@@ -24,7 +24,7 @@ mod bulk_fill;
 mod downloads;
 pub(crate) use web_core::provider_api;
 mod provider_commands;
-#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
 mod rig;
 #[cfg(target_os = "ios")]
 mod rig_ios;
@@ -666,38 +666,38 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         debug_restore::debug_restore_data
     ]);
 
-    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios"))]
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
     let builder = builder.manage(rig::Rig::default());
 
     #[cfg(not(target_os = "macos"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios"))]
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
         rig::rig_devices,
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios"))]
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
         rig::rig_apply,
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios"))]
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
         rig::rig_select,
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios"))]
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
         rig::rig_transpose,
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios"))]
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
         rig::rig_backing,
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios"))]
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
         rig::rig_status,
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios"))]
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
         rig::rig_stop,
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios"))]
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
         rig::rig_measure,
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios"))]
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
         rig::rig_asio,
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios"))]
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
         rig::rig_hold,
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios"))]
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
         rig::rig_latency,
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         rig::rig_pick_capture,
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios"))]
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
         rig::rig_capture_read,
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios"))]
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
         rig::rig_capture_write,
         #[cfg(target_os = "ios")]
         library_task_ios::library_task_begin,
@@ -839,7 +839,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
 
     app.run(|_app_handle, _event| {
         // The rig moved the app's sound to its output; give it back, or the sound server remembers the move
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios"))]
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
         if matches!(_event, tauri::RunEvent::Exit) {
             rig::release(_app_handle);
         }

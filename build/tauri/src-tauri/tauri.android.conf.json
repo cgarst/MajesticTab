@@ -2,7 +2,8 @@
   "identifier": "net.zathu.majestictab",
   "bundle": {
     "android": {
-      "versionCode": 1003013
+      "versionCode": 1003013,
+      "minSdkVersion": 29
     },
     "icon": [
       "icons/android/mipmap-xxxhdpi/ic_launcher.png"

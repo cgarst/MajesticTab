@@ -4527,6 +4527,7 @@ dependencies = [
  "cpal",
  "infinitedsp-core",
  "nam-rs",
+ "ndk",
  "pipewire",
  "ringbuf",
  "serde",

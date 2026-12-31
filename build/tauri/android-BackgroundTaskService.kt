@@ -64,11 +64,7 @@ class BackgroundTaskService : Service() {
         putExtra(EXTRA_INDETERMINATE, indeterminate)
         putExtra(EXTRA_CANCELLABLE, cancellable)
       }
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        context.startForegroundService(intent)
-      } else {
-        context.startService(intent)
-      }
+      context.startForegroundService(intent)
     }
 
     fun update(
@@ -338,29 +334,19 @@ class BackgroundTaskService : Service() {
   }
 
   private fun startForegroundCompat(notificationId: Int, notification: Notification, kind: String) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && kind == "split") {
-        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
-      } else {
-        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-      }
-      startForeground(notificationId, notification, type)
+    val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && kind == "split") {
+      ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
     } else {
-      startForeground(notificationId, notification)
+      ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
     }
+    startForeground(notificationId, notification, type)
   }
 
   private fun stopForegroundCompat(removeNotification: Boolean) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-      stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
-    } else {
-      @Suppress("DEPRECATION")
-      stopForeground(removeNotification)
-    }
+    stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
   }
 
   private fun ensureChannels() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val nm = notificationManager() ?: return
     if (nm.getNotificationChannel(CHANNEL_PROGRESS) == null) {
       val progressChannel = NotificationChannel(

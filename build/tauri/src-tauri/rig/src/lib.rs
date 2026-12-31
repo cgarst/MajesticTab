@@ -1,6 +1,6 @@
 //! The guitar rig: presets (a `.nam` amp capture plus pedals) played live, switched without clicks.
 //!
-//! `engine` is the signal path and knows nothing about devices; `live` connects it to the sound card with cpal.
+//! `engine` is the signal path and knows nothing about devices; `live` connects it to the sound card.
 
 pub mod backing;
 pub mod calibration;

@@ -1,9 +1,5 @@
-//! The guitar rig (rig/): live guitar through amp captures and pedals, on Linux, Windows, macOS and iOS. The page
+//! The guitar rig (rig/): live guitar through amp captures and pedals, on Linux, Windows, macOS, iOS and Android. The page
 //! holds the settings (src/rig/rig.js) and sends them whole; captures are copied into the app's data folder and named by file.
-//!
-//! The other platforms. Each also needs this module and its commands compiled in (the `target_os` gates in lib.rs and
-//! Cargo.toml), its own way to do what rig/src/route.rs does with the app's other sound (move it to the chosen output,
-//! turn it down), or those two settings hidden, and a test by ear on real hardware.
 //!
 //! On Windows the rig has its output to itself (exclusive mode, rig/src/live/wasapi.rs). When that is the output the app
 //! plays on, the page sends its sound here to be mixed in (src/rig/audioBridge.js, rig_bridge.rs). With the `asio`
@@ -12,10 +8,8 @@
 //! macOS shares the output, and nothing there can move the webview's sound to another one, so the page only turns it
 //! down when it plays where the guitar does (audioBridge.js). iOS is the same, and the system chooses the input and the
 //! output there: the app sets up the audio session (rig_ios.rs) and stops the rig when the input moves.
-//!
-//! TODO(rig, Android): cpal's AAudio needs API 26 (we default to 24), and exposes neither sharing mode nor input
-//! preset, so it may need a patch or Oboe. Ask for the microphone permission at power on. Latency varies widely by device.
-//! Keep the rig off TV.
+//! Android is like iOS there, but the activity names the devices (android-MainActivity.kt, `AndroidRig`), asks for the
+//! microphone and says the rig is not for TVs; rig/src/live/aaudio.rs opens them.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
@@ -33,7 +27,7 @@ use crate::rig_bridge::Bridge;
 #[cfg(target_os = "ios")]
 use crate::rig_ios;
 use tauri::{AppHandle, Manager, State};
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 use tauri_plugin_dialog::DialogExt;
 
 #[derive(Clone, PartialEq, Deserialize)]
@@ -101,13 +95,14 @@ impl Running {
     }
 
     /// Whether the app plays where the guitar does. On Windows the rig has that output alone, so the app's sound comes
-    /// through it; on macOS and iOS the two share it.
+    /// through it; on macOS, iOS and Android the two share it.
     #[cfg(not(target_os = "linux"))]
     fn route(&mut self, _background: &str, backing_db: f32) {
         let output = &self.device.output;
         // An ASIO driver is not one of Windows' outputs, and may not leave Windows any sound on its interface.
-        // macOS and iOS have no such ids
-        self.together = output.is_empty() || output.starts_with(live::ASIO_PREFIX) || *output == live::default_output();
+        // macOS and iOS have no such ids, and Android's one output is the system's
+        self.together = cfg!(target_os = "android")
+            || output.is_empty() || output.starts_with(live::ASIO_PREFIX) || *output == live::default_output();
         self.level = gain(backing_db);
         self.live.control.set_backing_gain(self.level);
     }
@@ -151,7 +146,7 @@ pub struct Devices {
     /// The app's other sound can be moved to an output of its own.
     moves: bool,
     default_output: String,
-    /// The system chooses the input and output (iOS).
+    /// The system chooses the input and output (iOS, Android).
     fixed: bool,
 }
 
@@ -188,7 +183,7 @@ pub async fn rig_devices() -> Result<Devices, String> {
         exclusive: live::EXCLUSIVE,
         moves: cfg!(target_os = "linux"),
         default_output: live::default_output(),
-        fixed: cfg!(target_os = "ios"),
+        fixed: cfg!(any(target_os = "ios", target_os = "android")),
     })
 }
 
@@ -197,7 +192,7 @@ pub async fn rig_devices() -> Result<Devices, String> {
 pub struct Backing {
     /// Where to send it, when the rig has taken the output it plays on (Windows).
     bridge: Option<String>,
-    /// The page turns it down itself (macOS and iOS).
+    /// The page turns it down itself (macOS, iOS and Android).
     turn_down: bool,
 }
 
@@ -264,7 +259,7 @@ pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) ->
             return Ok(Backing { bridge: Some(state.1.address()?), turn_down: false });
         }
     }
-    Ok(Backing { bridge: None, turn_down: cfg!(any(target_os = "macos", target_os = "ios")) && r.together })
+    Ok(Backing { bridge: None, turn_down: cfg!(any(target_os = "macos", target_os = "ios", target_os = "android")) && r.together })
 }
 
 fn control(state: &State<'_, Rig>) -> Option<Arc<live::Control>> {
@@ -397,8 +392,8 @@ fn place(dir: &Path, name: &str, data: &[u8]) -> String {
     candidate
 }
 
-/// Asks for a `.nam` file and keeps a copy of it. None when the person cancels. On iOS the page picks it.
-#[cfg(not(target_os = "ios"))]
+/// Asks for a `.nam` file and keeps a copy of it. None when the person cancels. On iOS and Android the page picks it.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 #[tauri::command]
 pub async fn rig_pick_capture(app: AppHandle) -> Result<Option<String>, String> {
     let Some(picked) = app.dialog().file().add_filter("Amp capture", &["nam"]).blocking_pick_file() else {

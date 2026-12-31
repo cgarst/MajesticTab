@@ -292,13 +292,14 @@ function pickRigFile(read = importRig) {
     openFileInput(input);
 }
 
-/** Takes an amp capture for a preset: the system's dialog, or on iOS the document picker and a copy. */
+/** Takes an amp capture for a preset: the system's dialog, or on iOS and Android the document picker and a copy. */
 function pickCapture() {
-    if (!isIOSDevice()) return invoke('rig_pick_capture');
+    if (!isIOSDevice() && !window.AndroidRig) return invoke('rig_pick_capture');
     return new Promise((resolve, reject) => {
         const input = document.createElement('input');
         input.type = 'file';
-        input.accept = '.nam';
+        // Android knows no type for it, and would offer nothing
+        if (!window.AndroidRig) input.accept = '.nam';
         input.addEventListener('change', async () => {
             const file = input.files[0];
             if (!file) return resolve(null);
@@ -377,7 +378,7 @@ function config() {
     return { presets, active, device, background, calibration, transpose: semitones, backing_db: settings.backingDb };
 }
 
-/** On macOS and iOS the page turns the app's sound down itself, when it plays where the guitar does. */
+/** On macOS, iOS and Android the page turns the app's sound down itself, when it plays where the guitar does. */
 let turnDown = false;
 const levelSound = () => setAudioBridgeLevel(turnDown ? 10 ** (Math.min(0, settings.backingDb) / 20) : 1);
 
@@ -387,10 +388,26 @@ function applyBacking() {
     if (running) invoke('rig_backing', { db: settings.backingDb }).catch(() => {});
 }
 
+let androidAsking = null;
+
+/** Android: asks for the microphone, and names the interface or headset the guitar is plugged into. */
+async function androidDevice() {
+    androidAsking ||= new Promise((resolve) => {
+        window.__onAndroidRigPermission = resolve;
+        window.AndroidRig.requestPermission();
+    }).finally(() => { androidAsking = null; });
+    if (!await androidAsking) throw 'Allow MajesticTab to use the microphone in the Settings app';
+    const found = JSON.parse(window.AndroidRig.devices());
+    if (!found.input) throw "Plug your guitar's audio interface into this device";
+    return found;
+}
+
 async function apply() {
     try {
         prepareAudioBridge();
-        const sound = await invoke('rig_apply', { config: config() });
+        const wanted = config();
+        if (window.AndroidRig) wanted.device = { ...wanted.device, ...await androidDevice() };
+        const sound = await invoke('rig_apply', { config: wanted });
         setAudioBridge(sound.bridge);
         turnDown = sound.turn_down;
         levelSound();
@@ -431,10 +448,10 @@ async function stop() {
     render();
 }
 
-/** On iOS the page's sound must share a session with the guitar, and a locked screen would stop both. */
+/** A locked screen would stop a phone's rig, and on iOS the page's sound must share a session with the guitar. */
 function holdDevice(on) {
-    if (!isIOSDevice()) return;
-    setAudioSessionCapture(on, 'rig');
+    if (!isIOSDevice() && !window.AndroidRig) return;
+    if (isIOSDevice()) setAudioSessionCapture(on, 'rig');
     setScreenAwake('rig', on);
 }
 
@@ -1067,9 +1084,9 @@ export function closeRigModal() {
     sync();
 }
 
-/** The commands exist only where the rig does: the native app on Linux, Windows, macOS and iOS. */
+/** The commands exist only where the rig does: the native app on Linux, Windows, macOS, iOS and Android, but not on a TV. */
 export async function rigAvailable() {
-    if (!window.__TAURI__?.core) return false;
+    if (!window.__TAURI__?.core || window.AndroidRig?.isAvailable() === false) return false;
     try {
         running = (await invoke('rig_status')).running;
         return true;
@@ -1086,8 +1103,8 @@ export async function initRig() {
     for (const id of ['rigControlsRow', 'rigPresetControlsRow']) $(id)?.style.removeProperty('display');
     buildGuitarSection();
     queueLibrary();
-    // iOS stops the app's audio once it is left
-    if (isIOSDevice()) document.addEventListener('visibilitychange', () => { if (document.hidden && running) stop().catch(() => {}); });
+    // iOS stops the app's audio once it is left, and Android silences the input
+    if (isIOSDevice() || window.AndroidRig) document.addEventListener('visibilitychange', () => { if (document.hidden && running) stop().catch(() => {}); });
     // A build with ASIO is a GPL one, and the About page says so
     invoke('rig_asio').then((asio) => { if (asio) document.querySelectorAll('[data-asio]').forEach((el) => { el.hidden = false; }); }).catch(() => {});
     // Another device's changes arrive with the library's own reads

@@ -13,7 +13,6 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
-import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -30,7 +29,6 @@ import java.net.URL
  * presses the same play button as the reader. The entry exists only while the page says a sound is playing or has
  * just paused; the page calls stop() when it lets go.
  */
-@androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
 class MediaPlaybackService : Service() {
 
   companion object {
@@ -101,8 +99,7 @@ class MediaPlaybackService : Service() {
         putExtra(EXTRA_RATE, rate)
       }
       try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
-        else context.startService(intent)
+        context.startForegroundService(intent)
       } catch (e: Exception) {
         // Android refuses to start a foreground service from the background; the sound still plays, only the entry is missing.
         android.util.Log.w("MajesticTab", "Media entry not started", e)
@@ -316,11 +313,7 @@ class MediaPlaybackService : Service() {
 
   private fun startForegroundCompat(notification: Notification) {
     try {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-      } else {
-        startForeground(NOTIFICATION_ID, notification)
-      }
+      startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
       foreground = true
     } catch (e: Exception) {
       // The system refused (the app is in the background): show the entry as an ordinary notification.

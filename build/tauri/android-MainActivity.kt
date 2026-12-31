@@ -141,6 +141,32 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  // NAM Rig opens its streams in Rust (rig/src/live/aaudio.rs); permission and the devices are asked for here.
+  private val rigPermission = registerForActivityResult(
+    androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+  ) { granted -> reportRigPermission(granted) }
+
+  private fun reportRigPermission(granted: Boolean) {
+    runOnUiThread {
+      mainWebView?.evaluateJavascript("window.__onAndroidRigPermission && window.__onAndroidRigPermission($granted);", null)
+    }
+  }
+
+  // The interface or wired headset to play through, by AAudio device id. The phone's own microphone and Bluetooth
+  // are left out: they would howl, or lag too far to play through.
+  private fun rigDevices(): String {
+    val audio = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+    val usb = intArrayOf(android.media.AudioDeviceInfo.TYPE_USB_DEVICE, android.media.AudioDeviceInfo.TYPE_USB_HEADSET)
+    val inputs = audio.getDevices(android.media.AudioManager.GET_DEVICES_INPUTS)
+    val input = inputs.firstOrNull { it.type in usb }
+      ?: inputs.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET }
+    val output = audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type in usb }
+    return org.json.JSONObject()
+      .put("input", input?.id?.toString() ?: "")
+      .put("output", output?.id?.toString() ?: "")
+      .toString()
+  }
+
   private fun reportSave(outcome: String) {
     runOnUiThread {
       mainWebView?.evaluateJavascript("window.__onAndroidSave && window.__onAndroidSave('$outcome');", null)
@@ -298,7 +324,7 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onDestroy() {
-    if (isFinishing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) MediaPlaybackService.stop(applicationContext)
+    if (isFinishing) MediaPlaybackService.stop(applicationContext)
     foldMonitor?.stop()
     foldMonitor = null
     setJamMulticast(false)
@@ -619,6 +645,27 @@ class MainActivity : TauriActivity() {
       }
     }, "AndroidJam")
 
+    webView.addJavascriptInterface(object {
+      @JavascriptInterface
+      fun isAvailable(): Boolean {
+        val uiMode = getSystemService(Context.UI_MODE_SERVICE) as? android.app.UiModeManager
+        return uiMode?.currentModeType != android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+      }
+
+      // Answered through window.__onAndroidRigPermission
+      @JavascriptInterface
+      fun requestPermission() {
+        runOnUiThread {
+          val permission = android.Manifest.permission.RECORD_AUDIO
+          if (checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED) reportRigPermission(true)
+          else rigPermission.launch(permission)
+        }
+      }
+
+      @JavascriptInterface
+      fun devices(): String = rigDevices()
+    }, "AndroidRig")
+
     // Android TV launches the same APK, so the page asks whether it is running on a television.
     webView.addJavascriptInterface(object {
       @JavascriptInterface
@@ -714,14 +761,13 @@ class MainActivity : TauriActivity() {
     // The media entry (notification, lock screen, headset buttons) for whatever sound the page plays: src/utils/androidMediaSession.js.
     webView.addJavascriptInterface(object {
       @JavascriptInterface
-      fun isAvailable(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+      fun isAvailable(): Boolean = true
 
       @JavascriptInterface
       fun update(
         title: String, artist: String, album: String, cover: String,
         playing: Boolean, positionMs: Double, durationMs: Double, rate: Double
       ) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         MediaPlaybackService.update(
           applicationContext, title, artist, album, cover, playing,
           positionMs.toLong(), durationMs.toLong(), rate.toFloat()
@@ -730,7 +776,6 @@ class MainActivity : TauriActivity() {
 
       @JavascriptInterface
       fun release() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         MediaPlaybackService.stop(applicationContext)
       }
     }, "AndroidMediaSession")
@@ -778,7 +823,7 @@ class MainActivity : TauriActivity() {
     // The generated activity pauses the WebView with the activity, which can stop a sound that is still playing. While
     // the media entry shows one, the WebView and its timers keep running (the entry's service holds the app up). The
     // same while a song is loading (BackgroundTaskService holds the app up then).
-    if (songLoads.isNotEmpty() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && MediaPlaybackService.playing)) {
+    if (songLoads.isNotEmpty() || MediaPlaybackService.playing) {
       mainWebView?.onResume()
       mainWebView?.resumeTimers()
     }
