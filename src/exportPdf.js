@@ -1,7 +1,7 @@
 import { getCurrentFile, getCondensedCanvases } from './main.js';
 import { getActiveLazy } from './pdfProcessor/lazyPages.js';
 import { gpState } from './gpProcessor/gpHandler.js';
-import { showToast } from './utils/toast.js';
+import { showToast, showBusyToast, dismissToast } from './utils/toast.js';
 import { isIOSDevice } from './utils/iosAudioUnlock.js';
 import { hasAndroidSave } from './utils/androidSave.js';
 import { saveOrDownloadBlob } from './bulkExport/bulkExportCore.js';
@@ -343,6 +343,9 @@ async function folderSongPack() {
   return id ? getFolderLibrary().exportMpak(id) : null;
 }
 
+const MPAK_TOAST = 'mpak-export';
+let buildingMpak = false;
+
 /** Exports the open song as a .mpak bundle: the tab plus its recordings, sync points and tuning. */
 export async function exportMpakFile() {
   const currentFile = getCurrentFile();
@@ -350,21 +353,24 @@ export async function exportMpakFile() {
     showToast('No tab file is currently opened.', 'warning');
     return false;
   }
+  if (buildingMpak) return false;
+  buildingMpak = true;
   try {
+    await showBusyToast('Building the song file…', MPAK_TOAST);   // said at once: a server library may have files to download first
     const folderPack = await folderSongPack();   // a folder-library song (path id): the pack is built from its merged view; null otherwise
-    if (folderPack) {
-      const saved = await exportFileOut(folderPack.blob, folderPack.filename);
-      const warned = exportWarningLine(folderPack.warnings);
-      if (saved && warned) showToast(warned, 'warning', 9000);   // what the pack could not carry; proposed wording, see NEEDS-DECISION.md
-      return saved;
-    }
-    const { buildMpak } = await import('./mpak.js');
-    const { blob, filename } = await buildMpak(currentFile);
-    return await exportFileOut(blob, filename);
+    const { blob, filename } = folderPack || await (await import('./mpak.js')).buildMpak(currentFile);
+    dismissToast(MPAK_TOAST);   // before the save dialog
+    const saved = await exportFileOut(blob, filename);
+    const warned = folderPack && exportWarningLine(folderPack.warnings);
+    if (saved && warned) showToast(warned, 'warning', 9000);   // what the pack could not carry; proposed wording, see NEEDS-DECISION.md
+    return saved;
   } catch (err) {
     console.warn('[Export] Could not build the song file:', err);
     showToast('Could not build the song file.', 'error');
     return false;
+  } finally {
+    dismissToast(MPAK_TOAST);
+    buildingMpak = false;
   }
 }
 

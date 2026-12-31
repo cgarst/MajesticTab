@@ -225,7 +225,7 @@ test('folderLibrary.exportMpak and exportAll: null with the flag off; with it on
 test('the Export as .mpak hook is a guard with the old code after them (source pattern)', () => {
     const src = readFileSync(new URL('../src/exportPdf.js', import.meta.url), 'utf8');
     assert.equal((src.match(/await folderSongPack\(\)/g) || []).length, 1);
-    assert.ok(src.includes('exportFileOut(folderPack.blob'));
+    assert.ok(src.includes("folderPack || await (await import('./mpak.js')).buildMpak(currentFile)"));
     assert.ok(src.indexOf('await folderSongPack()') < src.indexOf("await import('./mpak.js')"));
     assert.ok(src.includes('activePathId()'));
 });
