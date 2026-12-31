@@ -217,9 +217,11 @@ pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) ->
     let dir = captures(&app)?;
     let mut presets = config.presets;
     for p in &mut presets {
-        if !p.nam.as_os_str().is_empty() {
-            let name = p.nam.file_name().ok_or("bad capture name")?;
-            p.nam = dir.join(name);
+        for file in [&mut p.nam, &mut p.cab] {
+            if !file.as_os_str().is_empty() {
+                let name = file.file_name().ok_or("bad capture name")?;
+                *file = dir.join(name);
+            }
         }
     }
     let mut engine = Engine::new(&presets)?;
@@ -391,10 +393,10 @@ pub async fn rig_capture_read(app: AppHandle, name: String) -> Result<tauri::ipc
     Ok(tauri::ipc::Response::new(data))
 }
 
-/// Keeps a capture that came in a rig file or a song. Returns the name it has here.
+/// Keeps a capture or a cabinet response that came in a rig file or a song, or with the app. Returns the name it has here.
 #[tauri::command]
 pub async fn rig_capture_write(app: AppHandle, name: String, data: Vec<u8>) -> Result<String, String> {
-    let file = Path::new(&name).file_name().and_then(|n| n.to_str()).filter(|n| n.ends_with(".nam")).ok_or("bad capture name")?;
+    let file = Path::new(&name).file_name().and_then(|n| n.to_str()).filter(|n| kind_of(n).is_some()).ok_or("bad capture name")?;
     let dir = captures(&app)?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let name = place(&dir, file, &data);
@@ -402,23 +404,31 @@ pub async fn rig_capture_write(app: AppHandle, name: String, data: Vec<u8>) -> R
     Ok(name)
 }
 
+/// The extension of a file the rig takes: an amp capture or a cabinet response.
+fn kind_of(name: &str) -> Option<&'static str> {
+    let lower = name.to_ascii_lowercase();
+    ["nam", "wav"].into_iter().find(|kind| lower.ends_with(&format!(".{kind}")))
+}
+
 fn place(dir: &Path, name: &str, data: &[u8]) -> String {
-    let stem = name.strip_suffix(".nam").unwrap_or(name);
-    let mut candidate = format!("{stem}.nam");
+    let kind = kind_of(name).unwrap_or("nam");
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    let mut candidate = format!("{stem}.{kind}");
     for i in 2.. {
         match std::fs::read(dir.join(&candidate)) {
-            Ok(there) if there != data => candidate = format!("{stem} ({i}).nam"),
+            Ok(there) if there != data => candidate = format!("{stem} ({i}).{kind}"),
             _ => break,
         }
     }
     candidate
 }
 
-/// Asks for a `.nam` file and keeps a copy of it. None when the person cancels. On iOS and Android the page picks it.
+/// Asks for a `.nam` file, or with `cab` a `.wav` one, and keeps a copy of it. None when the person cancels. On iOS and Android the page picks it.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 #[tauri::command]
-pub async fn rig_pick_capture(app: AppHandle) -> Result<Option<String>, String> {
-    let Some(picked) = app.dialog().file().add_filter("Amp capture", &["nam"]).blocking_pick_file() else {
+pub async fn rig_pick_capture(app: AppHandle, cab: Option<bool>) -> Result<Option<String>, String> {
+    let (title, kind) = if cab == Some(true) { ("Cabinet", "wav") } else { ("Amp capture", "nam") };
+    let Some(picked) = app.dialog().file().add_filter(title, &[kind]).blocking_pick_file() else {
         return Ok(None);
     };
     let path = picked.into_path().map_err(|e| e.to_string())?;

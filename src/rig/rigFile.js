@@ -12,6 +12,7 @@ export const SONG_RIG_FILE = 'rig.mrig';
 export const ROLES = SLOTS.map((s) => s.toLowerCase());
 const MAX_JSON = 1 << 20;
 const MAX_CAPTURE = 32 << 20;
+const MAX_CAB = 1 << 20;
 // Kept in rig.json beside the rigs: a song's tone changes, which a pack puts on its scores instead
 const TONES = 'x-majestictab-tones';
 
@@ -48,8 +49,13 @@ export function fromTone(tone, fallbackName, captureName, skipped = []) {
         if (tone.amp.format === 'nam') nam = captureName(tone.amp.path) || '';
         else skipped.push(`${tone.amp.format} capture`);
     }
+    let cab = '';
+    if (tone.cab) {
+        if (tone.cab.format === 'wav') cab = captureName(tone.cab.path) || '';
+        else skipped.push(`${tone.cab.format} cabinet`);
+    }
     return {
-        name: text(tone.name, fallbackName), nam,
+        name: text(tone.name, fallbackName), nam, ...(cab ? { cab } : {}),
         gate_db: knob(tone.gateDb, 'gate_db'), input_db: knob(tone.driveDb, 'input_db'), level_db: knob(tone.levelDb, 'level_db'),
         pre: chain('pre'), post: chain('post'),
     };
@@ -77,14 +83,15 @@ export async function bundleOfRig(rig, readCapture, { slots = [0, 1, 2], tones =
     for (const i of slots) {
         const p = rig.presets[i];
         const tone = { role: ROLES[i], name: p.name };
-        if (p.nam) {
-            if (!paths.has(p.nam)) {
-                const bytes = await readCapture(p.nam);
-                const path = `rig/${p.nam.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')}`;
-                paths.set(p.nam, { format: 'nam', path, sha256: await sha256(bytes), size: bytes.length });
+        for (const [field, name, format] of [['amp', p.nam, 'nam'], ['cab', p.cab, 'wav']]) {
+            if (!name) continue;
+            if (!paths.has(name)) {
+                const bytes = await readCapture(name);
+                const path = `rig/${name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')}`;
+                paths.set(name, { format, path, sha256: await sha256(bytes), size: bytes.length });
                 captures.set(path, bytes);
             }
-            tone.amp = paths.get(p.nam);
+            tone[field] = paths.get(name);
         }
         Object.assign(tone, { gateDb: p.gate_db, driveDb: p.input_db, levelDb: p.level_db });
         for (const where of ['pre', 'post']) if (p[where].length) tone[where] = p[where].map(toEffect);
@@ -111,10 +118,11 @@ const rigsOf = (list) => (Array.isArray(list) ? list.filter((r) => r && Array.is
 async function capturesOf(rigs, has, read) {
     await packReady();   // checkEntryName
     const captures = new Map();
-    for (const amp of rigs.flatMap((r) => r.tones.map((t) => t?.amp))) {
-        if (!amp || !usable(amp.path) || captures.has(amp.path) || !has(amp.path)) continue;
-        const bytes = await read(amp.path);
-        if (!amp.sha256 || await sha256(bytes) === amp.sha256) captures.set(amp.path, bytes);
+    const named = rigs.flatMap((r) => r.tones.flatMap((t) => [[t?.amp, MAX_CAPTURE], [t?.cab, MAX_CAB]]));
+    for (const [file, maxSize] of named) {
+        if (!file || !usable(file.path) || captures.has(file.path) || !has(file.path)) continue;
+        const bytes = await read(file.path, maxSize);
+        if (!file.sha256 || await sha256(bytes) === file.sha256) captures.set(file.path, bytes);
     }
     return captures;
 }
@@ -128,7 +136,7 @@ export async function readRigFile(bytes) {
     if (doc.format !== 'mrig') throw new Error('not a rig file');
     if (doc.version !== 1) throw new Error('this rig file needs a newer version of the app');
     const rigs = rigsOf(doc.rigs);
-    const captures = await capturesOf(rigs, (p) => entries.has(p), (p) => readEntry(source, entries.get(p), { maxSize: MAX_CAPTURE }));
+    const captures = await capturesOf(rigs, (p) => entries.has(p), (p, maxSize) => readEntry(source, entries.get(p), { maxSize }));
     return { rigs, captures, tones: Array.isArray(doc[TONES]) ? doc[TONES] : [] };
 }
 
@@ -137,7 +145,7 @@ export async function bundleOfPack(opened) {
     const rigs = rigsOf(opened.manifest.rigs);
     const tones = (opened.manifest.scores || []).filter((s) => Array.isArray(s.toneChanges)).map((s) => ({ scoreSha256: s.sha256, changes: s.toneChanges }));
     if (!rigs.length && !tones.length) return null;
-    const captures = await capturesOf(rigs, (p) => opened.entries.includes(p), (p) => opened.file(p, MAX_CAPTURE));
+    const captures = await capturesOf(rigs, (p) => opened.entries.includes(p), (p, maxSize) => opened.file(p, maxSize));
     return { rigs, captures, tones };
 }
 

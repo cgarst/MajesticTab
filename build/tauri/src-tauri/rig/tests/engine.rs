@@ -38,6 +38,7 @@ fn preset(name: &str) -> Preset {
     Preset {
         name: name.into(),
         nam: capture(name, SAMPLE_RATE),
+        cab: "".into(),
         gate_db: -90.0,
         input_db: 0.0,
         level_db: 0.0,
@@ -242,4 +243,40 @@ fn no_capture_passes_the_guitar_to_the_pedals() {
     engine.start_at(0);
     let out = run(&mut engine, &input);
     assert!(out.iter().any(|s| s.abs() > 0.1));
+}
+
+#[test]
+fn a_cabinet_shapes_the_sound_and_keeps_its_level() {
+    // A response of one sample: after level matching, the sound is as it was
+    let path = std::env::temp_dir().join(format!("rig-test-{}-cab.wav", std::process::id()));
+    let mut wav = Vec::new();
+    wav.extend(b"RIFF\x2a\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\xbb\0\0\0\x77\x01\0\x02\0\x10\0data\x06\0\0\0");
+    wav.extend([0x00, 0x40, 0, 0, 0, 0]);
+    std::fs::write(&path, wav).unwrap();
+    let input = tone(9_600);
+    let play = |cab: PathBuf| {
+        let mut engine = Engine::new(&[Preset { nam: "".into(), cab, gate_db: -90.0, ..preset("cab") }]).unwrap();
+        engine.start_at(0);
+        run(&mut engine, &input)
+    };
+    let (dry, wet) = (play("".into()), play(path));
+    assert!(dry.iter().zip(&wet).all(|(a, b)| (a - b).abs() < 1e-3));
+}
+
+/// The samples that come with the app load and make sound.
+#[test]
+fn the_sample_captures_and_cabinets_play() {
+    let folder = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../src/rig/samples"));
+    let input = tone(48_000);
+    for nam in ["American clean", "British crunch", "Modern high gain", "Solid-state clean", "British chime", "Boutique overdrive", "Bass amp"] {
+        for cab in ["British", "Modern", "Bass"] {
+            let p = Preset { nam: folder.join(format!("{nam}.nam")), cab: folder.join(format!("{cab} cabinet.wav")), gate_db: -90.0, ..preset(nam) };
+            let mut engine = Engine::new(&[p]).unwrap();
+            engine.start_at(0);
+            let out = run(&mut engine, &input);
+            let rms = (out.iter().map(|s| s * s).sum::<f32>() / out.len() as f32).sqrt();
+            println!("{nam} / {cab}: {:.1} dB", 20.0 * rms.log10());
+            assert!(rms.is_finite() && rms > 0.005, "{nam} with {cab} is silent");
+        }
+    }
 }

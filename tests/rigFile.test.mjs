@@ -1,7 +1,8 @@
 import './helpers/packWasm.mjs';   // builds and loads the .mpak code
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bundleOfRig, writeRigFile, readRigFile, readSongRig, fromSpecRig, addToPack, toneChangesOf, withToneChanges } from '../src/rig/rigFile.js';
+import { cabOfCapture } from '../src/rig/gear.js';
+import { bundleOfRig, writeRigFile, readRigFile, readSongRig, fromSpecRig, fromTone, addToPack, toneChangesOf, withToneChanges } from '../src/rig/rigFile.js';
 import { buildMpak, concatParts } from '../src/mpak/pack.js';
 import { sha256 } from '../src/utils/sha256.js';
 
@@ -61,4 +62,24 @@ test('a song has its own rig file first, else what its pack carries', async () =
     const own = await readSongRig(store, { path: 'A/B' });
     assert.equal(own.source, 'saved');
     assert.deepEqual(own.rigs, []);
+});
+
+test('a cabinet goes into a rig file and comes back, and a preset without one stays without', async () => {
+    const files = { 'amp.nam': new TextEncoder().encode('{}'), 'box.wav': new Uint8Array([1, 2, 3]) };
+    const preset = (name, extra) => ({ name, nam: 'amp.nam', gate_db: -60, input_db: 0, level_db: 0, pre: [], post: [], ...extra });
+    const rig = { name: 'R', presets: [preset('Clean', { cab: 'box.wav' }), preset('Rhythm'), preset('Lead')] };
+    const bundle = await readRigFile(await writeRigFile(await bundleOfRig(rig, async (n) => files[n])));
+    const [clean, rhythm] = bundle.rigs[0].tones;
+    assert.deepEqual([clean.cab.format, clean.cab.path], ['wav', 'rig/box.wav']);
+    assert.equal(rhythm.cab, undefined);
+    assert.deepEqual([...bundle.captures.get('rig/box.wav')], [1, 2, 3]);
+    const name = (p) => p.slice(4);
+    assert.equal(fromTone(clean, 'x', name).cab, 'box.wav');
+    assert.equal('cab' in fromTone(rhythm, 'x', name), false);
+});
+
+test('a capture says whether its cabinet is part of it', () => {
+    const of = (gear_type) => cabOfCapture(new TextEncoder().encode(JSON.stringify({ metadata: { gear_type } })));
+    assert.deepEqual(['amp_cab', 'amp', undefined].map(of), ['included', 'none', null]);
+    assert.equal(cabOfCapture(new Uint8Array([0])), null);
 });

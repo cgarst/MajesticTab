@@ -16,7 +16,9 @@ import { getTabStorageId } from '../utils/sessionOverrides.js';
 import { safeId } from '../looseStorage.js';
 import { describeTrack, mainPart, ranges } from './toneMap.js';
 import { toneChangesOf, withToneChanges } from './rigFile.js';
-import { syncRigs } from './rigLibrary.js';
+import { rigPrint, syncRigs } from './rigLibrary.js';
+import { cabOfCapture } from './gear.js';
+import { SAMPLE_IDS, sampleRigs } from './samples.js';
 import { getFolderLibrary } from '../folderLibraryPath.js';
 import { clearScoreMarks, drawScoreMarks } from './scoreMarks.js';
 import { adopt, adoptPreset, exportRigBytes, readCapture, findSongRig, readPick, readRigFile, removeSongRig, saveSongRig, scoreHash, songPath, tabKey, writePick } from './songRig.js';
@@ -296,19 +298,20 @@ function pickRigFile(read = importRig) {
     openFileInput(input);
 }
 
-/** Takes an amp capture for a preset: the system's dialog, or on iOS and Android the document picker and a copy. */
-function pickCapture() {
-    if (!isIOSDevice() && !window.AndroidRig) return invoke('rig_pick_capture');
+/** Takes an amp capture or a cabinet for a preset: the system's dialog, or on iOS and Android the document picker and a copy. */
+function pickCapture(cab = false) {
+    if (!isIOSDevice() && !window.AndroidRig) return invoke('rig_pick_capture', { cab });
+    const kind = cab ? '.wav' : '.nam';
     return new Promise((resolve, reject) => {
         const input = document.createElement('input');
         input.type = 'file';
         // Android knows no type for it, and would offer nothing
-        if (!window.AndroidRig) input.accept = '.nam';
+        if (!window.AndroidRig) input.accept = kind;
         input.addEventListener('change', async () => {
             const file = input.files[0];
             if (!file) return resolve(null);
             try {
-                if (!file.name.toLowerCase().endsWith('.nam')) throw new Error('Choose a .nam amp capture');
+                if (!file.name.toLowerCase().endsWith(kind)) throw new Error(cab ? 'Choose a .wav cabinet response' : 'Choose a .nam amp capture');
                 const data = Array.from(new Uint8Array(await file.arrayBuffer()));
                 resolve(await invoke('rig_capture_write', { name: file.name, data }));
             } catch (error) {
@@ -319,6 +322,49 @@ function pickCapture() {
         openFileInput(input);
     });
 }
+
+// Whether each capture includes its cabinet, by name, read once it is shown
+const cabKinds = new Map();
+
+function cabKind(name) {
+    if (!name) return null;
+    if (!cabKinds.has(name)) {
+        cabKinds.set(name, null);
+        readCapture(name).then((bytes) => {
+            cabKinds.set(name, cabOfCapture(bytes));
+            render();
+        }).catch(() => cabKinds.delete(name));
+    }
+    return cabKinds.get(name);
+}
+
+const isBlank = (rig) => rig.name === 'My rig' && JSON.stringify(rig.presets) === JSON.stringify(defaults().presets);
+
+/** Adds the sample rigs that are not there. With `first`, only in place of the untouched empty rig. */
+async function addSamples(first = false) {
+    const blank = () => settings.rigs.length === 1 && isBlank(settings.rigs[0]);
+    if (first && (settings.samples || !blank())) return;
+    const missing = SAMPLE_IDS.filter((id) => rigIndex(id) < 0);
+    const rigs = await sampleRigs(missing, (name, bytes) => invoke('rig_capture_write', { name, data: Array.from(bytes) }), pedal);
+    if (first && !blank()) return;
+    const chosen = first ? rigs[0]?.id : settings.rigs[settings.rig].id;
+    if (first) settings.rigs = [];
+    for (const rig of rigs) {
+        if (rigIndex(rig.id) >= 0) continue;
+        // What it was made as: unchanged, it is left out of the library
+        rig.sample = rigPrint(rig);
+        saveRig(rig);
+        settings.rigs.push(rig);
+    }
+    settings.samples = true;
+    if (first) settings.current = chosen;
+    chooseRig(settings, Math.max(0, rigIndex(chosen)));
+    chooseForTab();
+    save();
+    render();
+}
+
+const firstSamples = () => addSamples(true).catch((error) => console.warn('[rig] the sample rigs could not be added:', error));
 
 const failed = (what) => (error) => { message = `${what}: ${error.message || error}`; render(); };
 
@@ -353,7 +399,8 @@ async function syncLibrary() {
             const bundle = await readRigFile(bytes);
             return bundle.rigs.length ? (await adopt({ ...bundle, rigs: bundle.rigs.slice(0, 1) }, () => factory)).rigs[0] : null;
         },
-        isFactory: (rig) => rig.name === 'My rig' && JSON.stringify(rig.presets) === JSON.stringify(factory),
+        isFactory: isBlank,
+        isSample: (rig) => rig.sample === rigPrint(rig),
     });
     await context.kv.put('rigs', known);
     if (!newer.length && !removed.length) return;
@@ -429,6 +476,7 @@ async function apply() {
 
 async function start() {
     health.reset();
+    await firstSamples();
     await refreshSong();
     followTuning(); // the shift this song asks for, from the first note
     await apply();
@@ -756,7 +804,7 @@ function render() {
     body.innerHTML = rigHtml({
         view, running, message, menu, picking, open: openPedal, settings, devices, calibrating, latency, width,
         coarse: matchMedia('(pointer: coarse)').matches,
-        song: songState(), soloName: $('dockSoloBtn')?.textContent.trim() || 'Guitars',
+        cabKind: cabKind(presetNow().nam), song: songState(), soloName: $('dockSoloBtn')?.textContent.trim() || 'Guitars',
         partsDefault: isDefaultWhileOn(), edited: isEdited(rigNow()),
         parts: view === 'song' && settings.auto ? songParts() : null, naming, deleting });
     body.scrollTop = scroll;
@@ -900,6 +948,7 @@ function onClick(e) {
     else if (d.songRig === 'remove') removeFromSong().catch(failed('Not removed'));
     else if (d.answer) answerSong(d.answer).catch(failed('The song\'s rig could not be used'));
     else if ('rigImport' in d) pickRigFile();
+    else if ('rigSamples' in d) addSamples().catch(failed('The sample rigs could not be added'));
     else if ('presetImport' in d) pickRigFile(importPreset);
     else if ('take' in d) usePreset(picking.bundle, picking.sounds[Number(d.take)].tone).catch(failed('Could not import'));
     else if ('takeCancel' in d) render();
@@ -937,15 +986,17 @@ function onClick(e) {
         correct(next);
         render();
     } else if ('resetMap' in d) { if (song) song.changes = null; correct({}); render(); }
-    else if ('pick' in d) {
+    else if ('pick' in d || 'pickCab' in d) {
         const p = presetNow();
-        pickCapture().then((name) => {
+        const cab = 'pickCab' in d;
+        pickCapture(cab).then((name) => {
             if (!name) return;
-            p.nam = name;
+            p[cab ? 'cab' : 'nam'] = name;
             changed();
             render();
         }).catch((error) => { message = String(error); render(); });
     } else if ('noAmp' in d) { presetNow().nam = ''; changed(); render(); }
+    else if ('noCab' in d) { delete presetNow().cab; changed(); render(); }
     else if (d.reset) {
         // The knobs only: a pedal switched off stays off
         const { list, index } = pedalAt(d.reset);
@@ -1117,6 +1168,7 @@ export async function openRigModal() {
     openPedal = null;
     render();
     sync();
+    firstSamples();
     queueLibrary();
     try {
         devices = await invoke('rig_devices');

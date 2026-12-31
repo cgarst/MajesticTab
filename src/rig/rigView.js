@@ -52,13 +52,28 @@ function pedalHtml(item, at, where, i, count, column, open) {
     </div>`;
 }
 
-function ampHtml(preset, at, running) {
+/** The amp's plate, and the cabinet's where it is separate or may be. `cabKind` is what the capture says of itself. */
+function platesHtml(preset, cabKind) {
+    const plate = (data, id, title, note, remove, label) => `<div class="rig-amp-slot">
+          <button type="button" class="rig-amp-plate" ${data} data-f="${id}" title="${esc(title)}"><span>${esc(title)}</span><small>${note}</small></button>
+          ${remove ? `<button type="button" class="rig-amp-remove" ${remove} data-f="${id}remove" aria-label="${label}"><i class="bi-x-lg" aria-hidden="true"></i></button>` : ''}
+        </div>`;
+    const whole = cabKind === 'included' && !preset.cab;
+    const amp = plate('data-pick', 'pick', capture(preset),
+        !preset.nam ? 'Choose amp capture' : whole ? 'Amp and cabinet' : cabKind === 'included' ? 'Already has a cabinet' : 'Amp capture',
+        preset.nam ? 'data-no-amp' : '', 'Remove amp capture');
+    if (whole) return amp;
+    return amp + plate('data-pick-cab', 'pickcab', preset.cab ? preset.cab.replace(/\.wav$/i, '') : 'No cabinet',
+        preset.cab ? 'Cabinet' : cabKind === 'none' ? 'This amp needs one' : 'Choose cabinet',
+        preset.cab ? 'data-no-cab' : '', 'Remove cabinet');
+}
+
+function ampHtml(preset, at, running, cabKind) {
     return `<section class="rig-amp" style="left:${at.x}px;top:${at.y}px;width:${at.w}px;height:${AMP_HEIGHT}px" aria-label="Amp head">
       <div class="rig-amp-handle" aria-hidden="true"></div>
       <div class="rig-amp-body">
         <div class="rig-amp-grille">
-          <button type="button" class="rig-amp-plate" data-pick data-f="pick"><span>${esc(capture(preset))}</span><small>${preset.nam ? 'Change amp capture' : 'Choose amp capture'}</small></button>
-          ${preset.nam ? '<button type="button" class="rig-amp-remove" data-no-amp data-f="noamp" aria-label="Remove amp capture"><i class="bi-x-lg" aria-hidden="true"></i></button>' : ''}
+          ${platesHtml(preset, cabKind)}
         </div>
         <div class="rig-amp-face">
           ${PRESET_KNOBS.map((k) => knobHtml(k, preset[k.key] ?? k.value, 'preset')).join('')}
@@ -117,11 +132,12 @@ function rigPicker({ settings, menu, naming, deleting, song, edited }) {
       ${moreHtml('rig', menu, 'More rig actions', [
           [item('new', 'New rig'), item('copy', 'Duplicate'), item('rename', 'Rename')],
           files,
+          [item('samples', 'Add sample rigs')],
           [item('delete', deleting ? 'Delete this rig?' : 'Delete', deleting ? 'is-confirming' : '', settings.rigs.length < 2)],
       ])}${keep}</div>`;
 }
 
-function presetsView({ settings, running, menu, picking, open, width, coarse, naming, deleting, song, edited }) {
+function presetsView({ settings, running, menu, picking, open, width, coarse, naming, deleting, song, edited, cabKind }) {
     const p = settings.presets[settings.active];
     const counts = (list) => list.map((x) => PEDALS[x.type].knobs.length);
     const layout = boardLayout({ width, pre: counts(p.pre), post: counts(p.post), open: openAt(open), coarse });
@@ -141,7 +157,7 @@ function presetsView({ settings, running, menu, picking, open, width, coarse, na
         <svg width="${layout.width}" height="${layout.height}" aria-hidden="true"><path d="${layout.wire}"/></svg>
         ${jack(layout.jacks.in, 'Guitar')}
         ${pedals('pre')}
-        ${ampHtml(p, layout.amp, running)}
+        ${ampHtml(p, layout.amp, running, cabKind)}
         ${pedals('post')}
         ${jack(layout.jacks.out, 'Output')}
       </div></div>

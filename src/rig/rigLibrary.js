@@ -17,10 +17,11 @@ const versionOf = (st) => String(st.version ?? `${st.size}:${st.modifiedTime}`);
  * otherwise what was saved, added or deleted here goes to the library.
  * @param local  the rigs as saved on this device: [{ id, name, presets }]
  * @param known  { id: { version, print } } from the last run
- * @param io     toBytes(rig), fromBytes(bytes) -> { name, presets } | null, isFactory(rig): the untouched starting rig
+ * @param io     toBytes(rig), fromBytes(bytes) -> { name, presets } | null, isFactory(rig): the untouched starting rig,
+ *               isSample(rig): an untouched sample rig, which stays on the device and is not written
  * Resolves { changed: [rig to add or replace], removed: [id], known }.
  */
-export async function syncRigs(store, local, known, { toBytes, fromBytes, isFactory }) {
+export async function syncRigs(store, local, known, { toBytes, fromBytes, isFactory, isSample = () => false }) {
     const changed = [], removed = [], seen = {};
     const files = new Map();
     for (const { path } of await store.list(RIG_DIR)) {
@@ -63,6 +64,7 @@ export async function syncRigs(store, local, known, { toBytes, fromBytes, isFact
         if (files.has(rig.id)) continue;
         // Gone from the library since it was last seen: deleted on another device
         if (known[rig.id]) removed.push(rig.id);
+        else if (isSample(rig)) continue;
         else if (!isFactory(rig)) await write(rig);
         // The untouched starting rig is not worth a copy from every device, nor a place beside the library's own
         else if (files.size) removed.push(rig.id);

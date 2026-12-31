@@ -18,6 +18,7 @@ const io = {
     toBytes: async (r) => JSON.stringify({ name: r.name, presets: r.presets }),
     fromBytes: async (b) => JSON.parse(b),
     isFactory: (r) => r.name === 'My rig',
+    isSample: (r) => r.name === 'Sample',
 };
 const rig = (id, name, gate = 0) => ({ id, name, presets: [{ gate }] });
 
@@ -67,4 +68,15 @@ test('the starting rig is not written until it is changed', async () => {
     const a = device(lib, [rig('a', 'My rig')]);
     assert.deepEqual(await a.sync(), ['a:My rig:0']);
     assert.equal(lib.files.size, 0);
+});
+
+test('an untouched sample rig stays on the device beside the library, and is written once changed', async () => {
+    const lib = store();
+    await device(lib, [rig('a', 'Live')]).sync();
+    const b = device(lib, [rig('sample-rock', 'Sample')]);
+    assert.deepEqual(await b.sync(), ['a:Live:0', 'sample-rock:Sample:0']);
+    assert.equal(lib.files.has(rigPath('sample-rock')), false);
+    b.rigs = b.rigs.map((r) => (r.id === 'sample-rock' ? rig('sample-rock', 'Mine') : r));
+    await b.sync();
+    assert.ok(lib.files.has(rigPath('sample-rock')));
 });

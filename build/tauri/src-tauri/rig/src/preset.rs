@@ -1,4 +1,4 @@
-//! What a preset holds: the amp capture and the pedals before and after it. Paths are on this device; a preset is
+//! What a preset holds: the amp capture, the cabinet and the pedals before and after it. Paths are on this device; a preset is
 //! never put into a song pack.
 
 use std::path::PathBuf;
@@ -9,10 +9,13 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct Preset {
     pub name: String,
-    /// The `.nam` capture. It must include the cabinet and expect 48 kHz. Empty for no amp: the guitar goes straight
+    /// The `.nam` capture. It must expect 48 kHz, and include the cabinet unless `cab` is set. Empty for no amp: the guitar goes straight
     /// to the pedals.
     #[serde(default)]
     pub nam: PathBuf,
+    /// The cabinet's impulse response (a WAV file), after the amp. Empty when the capture includes the cabinet.
+    #[serde(default)]
+    pub cab: PathBuf,
     /// Noise gate threshold before everything else, in dBFS.
     #[serde(default = "default_gate")]
     pub gate_db: f32,

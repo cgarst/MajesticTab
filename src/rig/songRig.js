@@ -24,13 +24,15 @@ export async function adopt(bundle, blankFor) {
     return { rigs, skipped };
 }
 
-/** One sound from a bundle as a preset of the app's, keeping only its own capture. */
+/** One sound from a bundle as a preset of the app's, keeping only its own capture and cabinet. */
 export async function adoptPreset(bundle, tone, fallbackName) {
-    const path = tone.amp?.path;
-    const bytes = bundle.captures.get(path);
-    const name = bytes && await invoke('rig_capture_write', { name: path.slice(path.lastIndexOf('/') + 1), data: Array.from(bytes) });
+    const names = new Map();
+    for (const path of [tone.amp?.path, tone.cab?.path]) {
+        const bytes = bundle.captures.get(path);
+        if (bytes) names.set(path, await invoke('rig_capture_write', { name: path.slice(path.lastIndexOf('/') + 1), data: Array.from(bytes) }));
+    }
     const skipped = [];
-    return { preset: fromTone(tone, fallbackName, () => name, skipped), skipped };
+    return { preset: fromTone(tone, fallbackName, (p) => names.get(p), skipped), skipped };
 }
 
 const pickKey = () => {

@@ -122,6 +122,7 @@ To run the desktop app in development mode, install [Node.js, Rust, and the Taur
 
 - [AlphaTab](https://github.com/CoderLine/alphaTab) for Guitar Pro rendering and playback support
 - [chords-db](https://github.com/tombatossals/chords-db) by David Rubert for guitar chord data (MIT License)
+- [nam-wasm](https://github.com/tone-3000/nam-wasm) by TONE3000 for the amp captures and cabinet responses of NAM Rig's sample rigs (MIT License)
 - [Chord Options](https://chordoptions.com/shapes/) for the default movable shape of each chord type (the root position fret patterns only; CC BY 4.0, and the common shapes it lists come from chords-db)
 - [PitchCraft](https://github.com/indjoov/pitchcraft) for the chromatic tuner
 - [pitchy](https://github.com/ianprime0509/pitchy) by Ian Johnson for the tuner's pitch detection, the McLeod Pitch Method (0BSD)

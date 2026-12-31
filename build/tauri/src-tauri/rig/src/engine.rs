@@ -1,9 +1,11 @@
-//! The signal path: pitch shift, then the preset's gate, front pedals, amp capture, level and back pedals.
+//! The signal path: pitch shift, then the preset's gate, front pedals, amp capture, cabinet, level and
+//! back pedals.
 //!
 //! Switching: the incoming amp first runs unheard (an idle capture holds old audio and sounds wrong for its first
 //! tens of milliseconds), then the two cross fade. Each preset has its own pedals, so the one being left keeps
 //! the echoes and reverb after its amp while they die away.
 
+use crate::cab::Cab;
 use crate::calibration::Calibration;
 use crate::fx::{Chain, DcBlocker, Gate};
 use crate::preset::Preset;
@@ -32,6 +34,7 @@ struct Amp {
     input: f32,
     /// The preset's own extra level into the capture.
     drive: f32,
+    cab: Option<Cab>,
     dc: DcBlocker,
     level: f32,
 }
@@ -49,6 +52,9 @@ impl Amp {
         }
         if let Some(model) = &mut self.model {
             model.process_buffer(block);
+        }
+        if let Some(cab) = &mut self.cab {
+            cab.process(block);
         }
         self.dc.process(block);
         for s in block {
@@ -107,6 +113,9 @@ impl Engine {
             .map(|p| {
                 let (model, matching) = load(p)?;
                 let captured_dbu = model.as_ref().and_then(|m| m.input_level_dbu());
+                let cab = (!p.cab.as_os_str().is_empty())
+                    .then(|| Cab::open(&p.cab).map_err(|e| format!("{}: {e}", p.name)))
+                    .transpose()?;
                 let gate = Gate::new(from_db(p.gate_db));
                 let chain = |pedals, stereo| Chain::new(pedals, stereo).map_err(|e| format!("{}: {e}", p.name));
                 let level = from_db(matching + p.level_db);
@@ -117,6 +126,7 @@ impl Engine {
                     captured_dbu,
                     input: 1.0,
                     drive: from_db(p.input_db),
+                    cab,
                     dc: DcBlocker::default(),
                     level,
                 };
