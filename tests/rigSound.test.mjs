@@ -75,14 +75,12 @@ function shifted(count, lows, starts = [], tie = null) {
     return applyScoreAdaptation(score, { enabled: true, tuningName: '7-String Standard', method: 'sound', sections: true }, 'guitar').sections.map((s) => [s.from, s.to]);
 }
 
-test('the shift comes and goes two bars at a time, counted from the section', () => {
-    assert.deepEqual(shifted(8, [3]), [[2, 3]]); // the second bar of a pair takes the first
-    assert.deepEqual(shifted(8, [0, 2, 4]), [[0, 5]]); // a two-bar riff three times stays down throughout
-    assert.deepEqual(shifted(8, [4], [3]), [[3, 4]]); // pairs restart with a section
-    assert.deepEqual(shifted(8, [6], [3]), [[5, 7]]); // an odd bar out joins the pair before it
+test('only the bars that need it are shifted', () => {
+    assert.deepEqual(shifted(8, [3]), [[3, 3]]);
+    assert.deepEqual(shifted(8, [1, 5], [4]), [[1, 1], [5, 5]]);
 });
 
-test('no single bar is let go between two shifted ones, and a tie carries the shift on', () => {
-    assert.deepEqual(shifted(8, [0, 3], [3]), [[0, 4]]);
-    assert.deepEqual(shifted(8, [1], [], 2), [[0, 2]]);
+test('a single bar between two shifted ones is held, and a tie carries the shift on', () => {
+    assert.deepEqual(shifted(8, [0, 2, 4]), [[0, 4]]); // every other bar: no flipping
+    assert.deepEqual(shifted(8, [1], [], 2), [[1, 2]]);
 });

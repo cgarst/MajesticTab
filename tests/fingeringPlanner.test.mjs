@@ -251,3 +251,12 @@ test('a power chord moved to a lower-sounding guitar stays on neighbouring strin
         assert.equal(placed[0].j, units[0][0].j, 'the muted root stays under the same finger');
     }
 });
+
+test('the hand stays where the tab had it, on a higher string, when the transposed string would take it up the neck', () => {
+    // Written 5 and 7 on one string, then fret 2 below: seven semitones down, the same string would mean 7 and 9
+    const low7 = [57, 52, 48, 43, 38, 33, 28];
+    const note = (pitch, srcFret, staticJ) => ({ notes: [{ pitch, srcFret, srcFretted: true, staticJ }] });
+    const chug = () => note(30, 2, 6);
+    const { units } = planFingering({ units: [note(40, 5, 5), note(42, 7, 5), chug(), chug(), chug()], player: low7 });
+    assert.deepEqual(units.map((u) => [u[0].j, u[0].fret]), [[4, 2], [4, 4], [6, 2], [6, 2], [6, 2]]);
+});

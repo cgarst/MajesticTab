@@ -7,7 +7,7 @@
 // so an all-open unit carries the position through). What it costs:
 //   - a chord that spans more than a few frets
 //   - moving the hand between units
-//   - drifting from the hand position the source tab had
+//   - drifting from the hand position the source tab had (up the neck more than down, after a change of tuning)
 //   - leaving the string the tab used (small, so untouched notes stay as written)
 //   - folding a note by octaves when nothing fits (more for the lowest note)
 //   - breaking a tie, slide or hammer-on that should stay on one string (found by repeating the search)
@@ -19,7 +19,8 @@ const HIGH_FRET = 15; // past here, chords are not played unless the tab itself 
 const HIGH_COST = 40;
 const SKIP_COST = 40; // a string left out in the middle of a chord that was written on neighbouring ones
 const OPEN_FROM_FRETTED_COST = 12;
-const SRC_POS_COST = 4;
+const SRC_POS_COST = 4; // per fret the hand sits above where the tab had it
+const SRC_BELOW_COST = 2; // below, when the tab's own strings would push the hand up the neck: take the next string instead
 const LINK_COST = 300;
 const PARK_COST = 1000;
 const LOWEST_FOLD_COST = 120;
@@ -105,18 +106,25 @@ export function planFingering({ units, player, capo = 0, maxFret = 24 }) {
             && notes.some((o, oq) => oq !== q && o.pitch > n.pitch && (o.pitch - n.pitch) % 12 === 0));
     });
 
-    // Hand position the source had, in this guitar's frets via the static string; carried through open-only units
+    // Hand position the tab had (where it was written, else where its own string puts the note here); carried through
+    // open-only units
     const srcPos = [];
+    const pushedUp = []; // the tab's strings would put these notes higher up than it wrote them
     let carry = null;
+    let up = false;
     units.forEach((unit, ui) => {
         const f = [];
         unit.notes.forEach((n, q) => {
             if (droppedPerUnit[ui][q] || !n.srcFretted || n.fixed || n.staticJ < 0 || n.staticJ >= m) return;
-            const r = n.pitch - player[n.staticJ] - capo;
+            const r = n.srcFret ?? n.pitch - player[n.staticJ] - capo;
             if (r > 0) f.push(r);
         });
-        if (f.length) carry = Math.min(...f);
+        if (f.length) {
+            carry = Math.min(...f);
+            up = unit.notes.some((n) => n.srcFret !== undefined && n.staticJ >= 0 && n.staticJ < m && n.pitch - player[n.staticJ] - capo > n.srcFret);
+        }
         srcPos.push(carry);
+        pushedUp.push(up);
     });
 
     const cands = units.map((unit, ui) => {
@@ -206,7 +214,7 @@ export function planFingering({ units, player, capo = 0, maxFret = 24 }) {
             });
             if (!skipped(activeNotes.map((n) => n.staticJ))) base += SKIP_COST * skipped(activeC.filter((x) => !x.dropped).map((x) => x.j));
             const pos = f.length ? Math.min(...f) : null;
-            if (pos !== null && srcPos[ui] !== null) base += SRC_POS_COST * Math.abs(pos - srcPos[ui]);
+            if (pos !== null && srcPos[ui] !== null) base += (pushedUp[ui] && pos < srcPos[ui] ? SRC_BELOW_COST : SRC_POS_COST) * Math.abs(pos - srcPos[ui]);
             const singleJ = activeC.length === 1 && !activeNotes[0].fixed ? activeC[0].j : m;
             // Expand back to full unit length (dropped notes get a placeholder)
             const fullC = new Array(notes.length);

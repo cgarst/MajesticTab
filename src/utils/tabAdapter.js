@@ -458,26 +458,14 @@ function lowestOfScore(score, instrumentMode, from = 0, to = Infinity) {
 }
 
 /**
- * Which written bars are played shifted. The shift comes and goes two bars at a time, counted from each section's start
- * (riffs mostly run in twos): a pair is shifted when either bar goes below the guitar's reach. No single unshifted bar is
- * left between two shifted ones, and a bar a note is tied into or out of a shifted one goes with it, since a ringing note
- * cannot change pitch.
+ * Which written bars are played shifted: those that go below the guitar's reach; any bar a note is tied into or out of
+ * a shifted one, since a ringing note cannot change pitch; and a single bar between two shifted ones, so a riff that
+ * needs it every other bar does not flip back and forth.
  */
-function barsToShift(score, staves, count, needs) {
-    const shift = Array(count).fill(false);
-    const starts = [0, ...(score.masterBars || []).flatMap((m, i) => (i && i < count && m.section ? [i] : [])), count];
-    for (let s = 0; s + 1 < starts.length; s++) {
-        const end = starts[s + 1];
-        for (let from = starts[s]; from < end;) {
-            const to = end - from <= 3 ? end : from + 2; // an odd bar out joins the pair before it
-            let any = false;
-            for (let bar = from; bar < to; bar++) any ||= needs(bar);
-            if (any) shift.fill(true, from, to);
-            from = to;
-        }
-    }
+function barsToShift(staves, count, needs) {
+    const shift = Array.from({ length: count }, (_, bar) => needs(bar));
     for (let bar = 1; bar + 1 < count; bar++) {
-        if (!shift[bar] && shift[bar - 1] && shift[bar + 1]) shift[bar] = true;
+        if (!needs(bar) && needs(bar - 1) && needs(bar + 1)) shift[bar] = true;
     }
     const barOf = new Map(), ties = [];
     for (const { staff } of staves) {
@@ -521,7 +509,7 @@ function adaptByBars(score, guitar, instrumentMode, low) {
     const count = Math.max(...staves.map(({ staff }) => staff.bars.length));
     const common = soundFit(guitar.midi, low.tunings, Infinity).semitones;
     const down = soundFit(guitar.midi, low.tunings, low.lowest).semitones;
-    const shifts = barsToShift(score, staves, count, (bar) => soundFit(guitar.midi, low.tunings, lowestOfScore(score, instrumentMode, bar, bar)?.lowest ?? Infinity).refinger)
+    const shifts = barsToShift(staves, count, (bar) => soundFit(guitar.midi, low.tunings, lowestOfScore(score, instrumentMode, bar, bar)?.lowest ?? Infinity).refinger)
         .map((needed) => (needed ? down : common));
     const stretches = [];
     shifts.forEach((semitones, bar) => {
