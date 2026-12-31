@@ -8,45 +8,13 @@ import { tickToScoreMs } from '../audioSync/scorePositions.js';
 import { getAudioLatencyMs, isSynthPlaying } from '../gpProcessor/gpPlayer.js';
 import { getTabStorageId } from '../utils/sessionOverrides.js';
 import { safeId } from '../looseStorage.js';
-import { SLOTS, classify, describeTrack, ranges } from './toneMap.js';
+import { classify, describeTrack, ranges } from './toneMap.js';
+import { PEDALS, PRESET_KNOBS, TUNINGS } from './pedals.js';
+import { rigHtml, shown, turn } from './rigView.js';
 
 const STORE = 'majestictab_rig';
 const $ = (id) => document.getElementById(id);
 const invoke = (command, args) => window.__TAURI__.core.invoke(command, args);
-
-// Open strings as MIDI numbers, lowest first
-const TUNINGS = [
-    { id: 'e', name: 'E standard', notes: [40, 45, 50, 55, 59, 64] },
-    { id: 'eb', name: 'E flat standard', notes: [39, 44, 49, 54, 58, 63] },
-    { id: 'd', name: 'D standard', notes: [38, 43, 48, 53, 57, 62] },
-    { id: 'dropd', name: 'Drop D', notes: [38, 45, 50, 55, 59, 64] },
-    { id: 'b7', name: '7 string, B standard', notes: [35, 40, 45, 50, 55, 59, 64] }
-];
-
-const knob = (key, label, min, max, step, value, unit = '') => ({ key, label, min, max, step, value, unit });
-const mix = (value) => knob('mix', 'Mix', 0, 1, 0.01, value);
-const feedback = knob('feedback', 'Feedback', 0, 0.9, 0.01, 0.35);
-const time = (key, label) => knob(key, label, 20, 1500, 5, 375, 'ms');
-
-// The pedals the engine has (rig/src/preset.rs), with the same knob names
-const PEDALS = {
-    compressor: { name: 'Compressor', knobs: [knob('threshold_db', 'Threshold', -60, 0, 1, -24, 'dB'), knob('ratio', 'Ratio', 1, 20, 0.5, 4), knob('attack_ms', 'Attack', 0.5, 100, 0.5, 10, 'ms'), knob('release_ms', 'Release', 10, 1000, 10, 100, 'ms'), knob('makeup_db', 'Make-up gain', 0, 24, 0.5, 0, 'dB')] },
-    eq: { name: 'EQ', knobs: [knob('bass_db', 'Bass', -18, 18, 0.5, 0, 'dB'), knob('mid_db', 'Middle', -18, 18, 0.5, 0, 'dB'), knob('treble_db', 'Treble', -18, 18, 0.5, 0, 'dB')] },
-    chorus: { name: 'Chorus', knobs: [knob('rate_hz', 'Rate', 0.1, 8, 0.1, 1.5, 'Hz'), knob('depth_ms', 'Depth', 0, 8, 0.1, 1, 'ms'), mix(0.5)] },
-    flanger: { name: 'Flanger', knobs: [knob('rate_hz', 'Rate', 0.05, 5, 0.05, 0.25, 'Hz'), knob('depth_ms', 'Depth', 0, 2.9, 0.1, 2, 'ms'), knob('feedback', 'Feedback', -0.95, 0.95, 0.05, 0.5), mix(0.5)] },
-    phaser: { name: 'Phaser', knobs: [knob('rate_hz', 'Rate', 0.05, 8, 0.05, 0.5, 'Hz'), knob('feedback', 'Feedback', 0, 0.9, 0.01, 0.5), mix(0.5)] },
-    tremolo: { name: 'Tremolo', knobs: [knob('rate_hz', 'Rate', 0.5, 15, 0.1, 5, 'Hz'), knob('depth', 'Depth', 0, 1, 0.01, 0.5)] },
-    delay: { name: 'Delay', knobs: [time('left_ms', 'Left time'), time('right_ms', 'Right time'), feedback, mix(0.25)] },
-    tape_delay: { name: 'Tape delay', knobs: [time('time_ms', 'Time'), feedback, knob('drive', 'Drive', 0, 4, 0.1, 0.2), mix(0.25)] },
-    ping_pong: { name: 'Ping-pong delay', after: true, knobs: [time('time_ms', 'Time'), feedback, mix(0.25)] },
-    reverb: { name: 'Reverb', after: true, knobs: [knob('size', 'Size', 0, 1, 0.01, 0.5), knob('damping', 'Damping', 0, 1, 0.01, 0.5), mix(0.25)] }
-};
-
-const PRESET_KNOBS = [
-    knob('input_db', 'Drive', -12, 24, 0.5, 0, 'dB'),
-    knob('level_db', 'Level', -24, 12, 0.5, 0, 'dB'),
-    knob('gate_db', 'Noise gate', -90, -30, 1, -60, 'dB')
-];
 
 function pedal(type) {
     return { type, on: true, ...Object.fromEntries(PEDALS[type].knobs.map((k) => [k.key, k.value])) };
@@ -78,7 +46,11 @@ function load() {
 
 let settings = load();
 let running = false;
-let editing = null; // index of the preset being edited
+let view = 'presets'; // 'presets' | 'song' | 'sound'
+let openPedal = null; // 'pre.0': the pedal showing its knobs in the narrow chain
+let menu = false; // the Add pedal menu
+let drag = null; // a knob being turned: nothing is redrawn under it
+let drawnWidth = 0;
 let devices = { inputs: [], outputs: [] };
 let semitones = 0;
 let tuningNote = '';
@@ -131,17 +103,12 @@ async function stop() {
 
 function select(index, byHand = true) {
     if (!settings.presets[index] || (!byHand && index === settings.active)) return;
+    if (index !== settings.active) openPedal = null;
     settings.active = index;
     if (byHand) save();
     if (running) invoke('rig_select', { preset: index });
-    // While the tab switches, only the dot moves: redrawing would close an open list
-    const rows = $('rigModalBody')?.querySelectorAll('.rig-preset');
-    if (byHand || !rows?.length) render();
-    else rows.forEach((row, i) => {
-        row.toggleAttribute('aria-current', i === index);
-        if (i === index) row.setAttribute('aria-current', 'true');
-        row.querySelector('[data-select]')?.setAttribute('aria-pressed', String(i === index));
-    });
+    // While the tab switches, an open list in the other views is not redrawn
+    if (byHand || view === 'presets') render();
 }
 
 // ---- Switching with the tab ------------------------------------------------
@@ -204,15 +171,12 @@ function followTab() {
     select(slot, false);
 }
 
-function switchingRows() {
+/** The tab's parts and the preset each one plays, or null with no guitar tab open. */
+function songParts() {
     const current = toneMap();
-    if (!current) return '<p class="rig-note">Open a guitar tab to see its parts.</p>';
+    if (!current) return null;
     const fixed = corrections();
-    return `${ranges(current.map, fixed).map((r) => `
-      <label class="rig-field rig-range"><span class="rig-name">${r.from === r.to ? `Bar ${r.from}` : `Bars ${r.from} to ${r.to}`}
-        <small>${esc([r.section, r.why].filter(Boolean).join(' · '))}</small></span>
-        <select class="form-select" data-range="${r.from}.${r.to}">${SLOTS.map((name, i) => option(i, settings.presets[i]?.name || name, r.slot)).join('')}</select></label>`).join('')}
-      ${Object.keys(fixed).length ? '<div class="rig-row"><button type="button" class="rig-action" data-reset-map>Reset to automatic</button></div>' : ''}`;
+    return { ranges: ranges(current.map, fixed), fixed: Object.keys(fixed).length > 0 };
 }
 
 /** The open strings of the tab's first shown guitar, lowest first. */
@@ -271,7 +235,7 @@ function sync() {
         followTimer = 0;
     }
     // The list of parts follows the open tab
-    if (open && settings.auto && editing === null) {
+    if (open && settings.auto && view === 'song') {
         const current = toneMap();
         const shownNow = current ? `${mapKey()}:${current.track.index}` : '';
         if (shownNow !== shownTone) {
@@ -283,96 +247,28 @@ function sync() {
 
 // ---- Screen ----------------------------------------------------------------
 
-const esc = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const option = (value, label, chosen) => `<option value="${esc(value)}" ${String(value) === String(chosen) ? 'selected' : ''}>${esc(label)}</option>`;
-const shown = (k, v) => `${Math.round(v * 100) / 100}${k.unit ? ` ${k.unit}` : ''}`;
-
-function slider(k, value, path) {
-    return `<label class="rig-knob"><span>${esc(k.label)}</span>
-      <input type="range" class="form-range" data-knob="${path}" data-key="${k.key}" min="${k.min}" max="${k.max}" step="${k.step}" value="${value}">
-      <output>${shown(k, value)}</output></label>`;
-}
-
-function pedalRows(list, where) {
-    const p = settings.presets[editing];
-    const add = Object.entries(PEDALS).filter(([, d]) => where === 'post' || !d.after);
-    return `${p[where].map((item, i) => `
-      <div class="rig-pedal">
-        <div class="rig-row">
-          <span class="form-check form-switch rig-switch"><input class="form-check-input" type="checkbox" role="switch" data-on="${where}.${i}" aria-label="${esc(PEDALS[item.type].name)} on" ${item.on ? 'checked' : ''}></span>
-          <span class="rig-name">${esc(PEDALS[item.type].name)}</span>
-          <button type="button" class="rig-action" data-reset="${where}.${i}" aria-label="Reset ${esc(PEDALS[item.type].name)} to default">Reset</button>
-          <button type="button" class="rig-action" data-move="${where}.${i}.-1" aria-label="Move up" ${i ? '' : 'disabled'}><i class="bi-arrow-up" aria-hidden="true"></i></button>
-          <button type="button" class="rig-action" data-move="${where}.${i}.1" aria-label="Move down" ${i < p[where].length - 1 ? '' : 'disabled'}><i class="bi-arrow-down" aria-hidden="true"></i></button>
-          <button type="button" class="rig-action" data-remove="${where}.${i}" aria-label="Remove"><i class="bi-x-lg" aria-hidden="true"></i></button>
-        </div>
-        ${item.on ? PEDALS[item.type].knobs.map((k) => slider(k, item[k.key] ?? k.value, `${where}.${i}`)).join('') : ''}
-      </div>`).join('')}
-      <select class="form-select rig-add" data-add="${where}" aria-label="Add a pedal ${where === 'pre' ? 'before' : 'after'} the amp">
-        <option value="">Add a pedal</option>${add.map(([id, d]) => option(id, d.name)).join('')}
-      </select>`;
-}
-
-function editView() {
-    const p = settings.presets[editing];
-    return `
-      <div class="rig-row"><button type="button" class="rig-action" data-back><i class="bi-chevron-left" aria-hidden="true"></i> ${esc(p.name)}</button></div>
-      <div class="rig-row">
-        <span class="rig-name">Amp capture<small>${esc(p.nam ? p.nam.replace(/\.nam$/, '') : 'None: the guitar goes straight to the pedals')}</small></span>
-        <button type="button" class="rig-action" data-pick>Choose file</button>
-        ${p.nam ? '<button type="button" class="rig-action" data-no-amp>Remove</button>' : ''}
-      </div>
-      ${PRESET_KNOBS.map((k) => slider(k, p[k.key] ?? k.value, 'preset')).join('')}
-      <h3 class="rig-heading">Before the amp</h3>${pedalRows(p.pre, 'pre')}
-      <h3 class="rig-heading">After the amp</h3>${pedalRows(p.post, 'post')}`;
-}
-
-function mainView() {
-    const d = settings.device;
-    const inputChoices = devices.inputs.map((x) => option(x.id, x.name, d.input)).join('');
-    const outputChoices = devices.outputs.map((x) => option(x.id, x.name, d.output)).join('');
-    return `
-      <div class="rig-presets">${settings.presets.map((p, i) => `
-        <div class="rig-row rig-preset" ${i === settings.active ? 'aria-current="true"' : ''}>
-          <button type="button" class="rig-select" data-select="${i}" aria-pressed="${i === settings.active}">
-            <span class="rig-name">${esc(p.name)}<small>${esc(p.nam ? p.nam.replace(/\.nam$/, '') : 'No amp capture')}</small></span>
-          </button>
-          <button type="button" class="rig-action" data-edit="${i}">Edit</button>
-        </div>`).join('')}
-      </div>
-      <p class="rig-note">Alt 1, 2 and 3 switch while you play.</p>
-      <h3 class="rig-heading">Switching</h3>
-      <label class="rig-field"><span>Switch presets with the tab</span>
-        <span class="form-check form-switch rig-switch"><input class="form-check-input" type="checkbox" role="switch" data-auto ${settings.auto ? 'checked' : ''}></span></label>
-      ${settings.auto ? switchingRows() : ''}
-      <h3 class="rig-heading">Tuning</h3>
-      <label class="rig-field"><span>Match the tab's tuning</span>
-        <span class="form-check form-switch rig-switch"><input class="form-check-input" type="checkbox" role="switch" data-match ${settings.match ? 'checked' : ''}></span></label>
-      ${settings.match ? `<label class="rig-field"><span>Your guitar</span><select class="form-select" data-guitar>${TUNINGS.map((t) => option(t.id, t.name, settings.guitar)).join('')}</select></label>
-      <p class="rig-note" id="rigTuningNote">${esc(tuningNote)}</p>` : ''}
-      <h3 class="rig-heading">Sound card</h3>
-      <label class="rig-field"><span>Input</span><select class="form-select" data-device="input"><option value="">Choose your guitar's input</option>${inputChoices}</select></label>
-      <label class="rig-field"><span>Output</span><select class="form-select" data-device="output"><option value="">System default</option>${outputChoices}</select></label>
-      <label class="rig-field"><span>Buffer</span><select class="form-select" data-device="buffer">${[64, 128, 256].map((n) => option(n, `${n} samples`, d.buffer)).join('')}</select></label>
-      <label class="rig-field"><span>Input gain</span><input type="number" class="form-control" data-gain min="-36" max="36" step="1" value="${settings.calibration.input_db}" aria-label="Input gain in dB"></label>
-      <div class="rig-row"><span class="rig-name"><small>${calibrating ? 'Strum as hard as you ever play. The output is off for 10 seconds.' : 'Sets the input gain from how hard you strum.'}</small></span>
-        <button type="button" class="rig-action" data-calibrate ${running && !calibrating ? '' : 'disabled'}>${calibrating ? 'Listening' : 'Calibrate'}</button></div>`;
-}
-
 function render() {
     const body = $('rigModalBody');
-    if (!body || $('rigModal').style.display === 'none') return;
-    const focused = document.activeElement?.closest?.('#rigModalBody') ? document.activeElement.outerHTML.match(/data-[a-z-]+(="[^"]*")?/)?.[0] : null;
-    body.innerHTML = `
-      ${message ? `<p class="rig-note rig-error" role="alert">${esc(message)}</p>` : ''}
-      ${editing === null ? mainView() : editView()}
-      <div class="rig-foot"><button type="button" class="btn btn-sm btn-theme-primary px-4" data-power>${running ? 'Stop' : 'Start'}</button></div>`;
-    if (focused) body.querySelector(`[${focused}]`)?.focus();
+    if (!body || $('rigModal').style.display === 'none' || drag) return;
+    const focused = body.contains(document.activeElement) ? document.activeElement.dataset.f : null;
+    drawnWidth = body.clientWidth;
+    const style = getComputedStyle(body);
+    const width = Math.max(280, drawnWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
+    const scroll = body.scrollTop;
+    body.innerHTML = rigHtml({
+        view, running, message, menu, open: openPedal, settings, devices, calibrating, tuningNote, width,
+        coarse: matchMedia('(pointer: coarse)').matches,
+        parts: view === 'song' && settings.auto ? songParts() : null
+    });
+    body.scrollTop = scroll;
+    if (focused) body.querySelector(`[data-f="${focused}"]`)?.focus({ preventScroll: true });
 }
+
+const presetNow = () => settings.presets[settings.active];
 
 function pedalAt(path) {
     const [where, index] = path.split('.');
-    return { list: settings.presets[editing][where], index: Number(index) };
+    return { list: presetNow()[where], index: Number(index), where };
 }
 
 async function calibrate() {
@@ -394,69 +290,139 @@ async function calibrate() {
     render();
 }
 
+/** Closes the Add pedal menu, letting it fade out first. */
+function closeMenu() {
+    if (!menu) return;
+    menu = false;
+    const el = $('rigModalBody')?.querySelector('.rig-menu');
+    if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return render();
+    el.classList.add('is-closing');
+    setTimeout(render, 150);
+}
+
 function onClick(e) {
     const b = e.target.closest('button');
+    if (menu && !e.target.closest('.rig-menu-wrap')) closeMenu();
     if (!b) return;
     const d = b.dataset;
     if ('power' in d) { if (running) stop(); else apply(); }
+    else if (d.view) { view = d.view; menu = false; followed = null; render(); }
     else if (d.select !== undefined) select(Number(d.select));
-    else if (d.edit !== undefined) { editing = Number(d.edit); select(editing); }
-    else if ('resetMap' in d) { correct({}); render(); }
-    else if ('back' in d) { editing = null; render(); }
+    else if ('menu' in d) { if (menu) closeMenu(); else { menu = true; render(); } }
+    else if (d.add) {
+        const [where, type] = d.add.split('.');
+        presetNow()[where].push(pedal(type));
+        openPedal = `${where}.${presetNow()[where].length - 1}`;
+        menu = false;
+        changed();
+        render();
+    } else if (d.open) { openPedal = openPedal === d.open ? null : d.open; render(); }
+    else if (d.stomp) {
+        const { list, index } = pedalAt(d.stomp);
+        list[index].on = !list[index].on;
+        changed();
+        render();
+    } else if (d.part) {
+        const [from, to, slot] = d.part.split('.').map(Number);
+        const next = corrections();
+        for (let bar = from; bar <= to; bar++) next[bar] = slot;
+        correct(next);
+        render();
+    } else if ('resetMap' in d) { correct({}); render(); }
     else if ('pick' in d) {
-        const p = settings.presets[editing];
+        const p = presetNow();
         invoke('rig_pick_capture').then((name) => {
             if (!name) return;
             p.nam = name;
             changed();
             render();
         }).catch((error) => { message = String(error); render(); });
-    } else if ('noAmp' in d) { settings.presets[editing].nam = ''; changed(); render(); }
+    } else if ('noAmp' in d) { presetNow().nam = ''; changed(); render(); }
     else if (d.reset) {
         // The knobs only: a pedal switched off stays off
         const { list, index } = pedalAt(d.reset);
         list[index] = { ...pedal(list[index].type), on: list[index].on };
         changed();
         render();
-    } else if (d.remove) { const { list, index } = pedalAt(d.remove); list.splice(index, 1); changed(); render(); }
-    else if (d.move) {
+    } else if (d.remove) {
+        const { list, index } = pedalAt(d.remove);
+        list.splice(index, 1);
+        openPedal = null;
+        changed();
+        render();
+    } else if (d.move) {
         const [where, index, by] = d.move.split('.');
-        const list = settings.presets[editing][where];
+        const list = presetNow()[where];
         const to = Number(index) + Number(by);
         [list[Number(index)], list[to]] = [list[to], list[Number(index)]];
+        if (openPedal === `${where}.${index}`) openPedal = `${where}.${to}`;
         changed();
         render();
     } else if ('calibrate' in d) calibrate();
 }
 
+/** The knob's definition and the preset or pedal it belongs to. */
+function knobTarget(el) {
+    const { knob: path, key } = el.dataset;
+    let target = presetNow();
+    if (path !== 'preset') {
+        const { list, index } = pedalAt(path);
+        target = list[index];
+    }
+    return { target, key, k: (path === 'preset' ? PRESET_KNOBS : PEDALS[target.type].knobs).find((x) => x.key === key) };
+}
+
+/** A knob was turned: its dial and readout are updated in place. */
 function onInput(e) {
     const el = e.target;
     if (!el.dataset.knob) return;
-    const path = el.dataset.knob;
-    const key = el.dataset.key;
-    const target = path === 'preset' ? settings.presets[editing] : (() => { const { list, index } = pedalAt(path); return list[index]; })();
+    const { target, key, k } = knobTarget(el);
     target[key] = Number(el.value);
-    const k = (path === 'preset' ? PRESET_KNOBS : PEDALS[target.type].knobs).find((x) => x.key === key);
-    el.nextElementSibling.textContent = shown(k, target[key]);
+    const text = shown(k, target[key]);
+    el.setAttribute('aria-valuetext', text);
+    el.parentElement.querySelector('.rig-dial').style.setProperty('--turn', turn(k, target[key]));
+    el.parentElement.querySelector('output').textContent = text;
     changed();
+}
+
+function setKnob(el, value) {
+    el.value = value; // the range input clamps and snaps to its step
+    onInput({ target: el });
+}
+
+// Knobs turn with an up and down drag; the range input underneath keeps the keyboard and screen readers
+function onPointerDown(e) {
+    const el = e.target.closest('input[data-knob]');
+    if (!el || e.button) return;
+    e.preventDefault();
+    el.focus({ preventScroll: true });
+    el.setPointerCapture(e.pointerId);
+    drag = { el, y: e.clientY, value: Number(el.value) };
+}
+
+function onPointerMove(e) {
+    if (!drag) return;
+    const range = Number(drag.el.max) - Number(drag.el.min);
+    setKnob(drag.el, drag.value + (drag.y - e.clientY) / 160 * range);
+}
+
+function onPointerEnd() {
+    if (!drag) return;
+    drag = null;
+    render(); // whatever changed while the knob was held
+}
+
+function onDoubleClick(e) {
+    const el = e.target.closest('input[data-knob]');
+    if (el) setKnob(el, knobTarget(el).k.value);
 }
 
 function onChange(e) {
     const el = e.target;
     const d = el.dataset;
     if (d.knob) return;
-    if (d.on) { const { list, index } = pedalAt(d.on); list[index].on = el.checked; }
-    else if (d.add) { if (!el.value) return; settings.presets[editing][d.add].push(pedal(el.value)); }
-    else if ('match' in d) { settings.match = el.checked; tuningNote = ''; }
+    if ('match' in d) { settings.match = el.checked; tuningNote = ''; }
     else if ('auto' in d) settings.auto = el.checked;
-    else if (d.range) {
-        const [from, to] = d.range.split('.').map(Number);
-        const next = corrections();
-        for (let bar = from; bar <= to; bar++) next[bar] = Number(el.value);
-        correct(next);
-        render();
-        return;
-    }
     else if ('guitar' in d) settings.guitar = el.value;
     else if (d.device) settings.device = { ...settings.device, [d.device]: d.device === 'buffer' ? Number(el.value) : el.value };
     else if ('gain' in d) settings.calibration = { input_db: Math.max(-36, Math.min(36, Number(el.value) || 0)) };
@@ -472,7 +438,9 @@ export async function openRigModal() {
     modal.style.display = 'flex';
     modal.setAttribute('aria-hidden', 'false');
     document.body.classList.add('modal-open');
-    editing = null;
+    view = 'presets';
+    menu = false;
+    openPedal = null;
     render();
     sync();
     try {
@@ -486,6 +454,7 @@ export async function openRigModal() {
 export function closeRigModal() {
     const modal = $('rigModal');
     if (!modal || modal.style.display === 'none') return;
+    menu = false;
     modal.style.display = 'none';
     modal.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('modal-open');
@@ -516,6 +485,21 @@ export async function initRig() {
     body.addEventListener('click', onClick);
     body.addEventListener('input', onInput);
     body.addEventListener('change', onChange);
+    body.addEventListener('pointerdown', onPointerDown);
+    body.addEventListener('pointermove', onPointerMove);
+    body.addEventListener('pointerup', onPointerEnd);
+    body.addEventListener('pointercancel', onPointerEnd);
+    body.addEventListener('dblclick', onDoubleClick);
+    // The layout follows the room the rig has: the dialog, or the Tools page
+    new ResizeObserver(() => { if (body.clientWidth && body.clientWidth !== drawnWidth) render(); }).observe(body);
+    // Escape closes the Add pedal menu alone: caught before the app's Back closes the whole dialog
+    window.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || !menu || modal.style.display === 'none') return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        closeMenu();
+        body.querySelector('[data-f="menu"]')?.focus({ preventScroll: true });
+    }, true);
     window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && modal.style.display !== 'none' && !modal.classList.contains('tool-embedded')) closeRigModal();
         // Switching while playing, with the tab on screen

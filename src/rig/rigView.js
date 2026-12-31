@@ -1,0 +1,163 @@
+// rigView.js
+// The guitar rig's markup: the preset cards, the board (amp head, pedals, cable), the song's parts and the sound card.
+// Strings only; rig.js holds the state and answers the events.
+
+import { PEDALS, PRESET_KNOBS, TUNINGS } from './pedals.js';
+import { AMP_HEIGHT, boardLayout } from './boardLayout.js';
+import { SLOTS } from './toneMap.js';
+
+export const esc = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const option = (value, label, chosen) => `<option value="${esc(value)}" ${String(value) === String(chosen) ? 'selected' : ''}>${esc(label)}</option>`;
+export const shown = (k, v) => `${Math.round(v * 100) / 100}${k.unit ? ` ${k.unit}` : ''}`;
+/** The dial's angle for a value: 270 degrees of travel. */
+export const turn = (k, v) => `${-135 + 270 * (v - k.min) / (k.max - k.min)}deg`;
+const capture = (p) => (p.nam ? p.nam.replace(/\.nam$/, '') : 'No amp capture');
+
+function knobHtml(k, value, path) {
+    return `<div class="rig-knob">
+      <input type="range" data-knob="${path}" data-key="${k.key}" data-f="${path}.${k.key}" min="${k.min}" max="${k.max}" step="${k.step}" value="${value}" aria-label="${esc(k.label)}" aria-valuetext="${esc(shown(k, value))}">
+      <span class="rig-dial" style="--turn:${turn(k, value)}" aria-hidden="true"></span>
+      <b aria-hidden="true">${esc(k.label)}</b><output aria-hidden="true">${esc(shown(k, value))}</output></div>`;
+}
+
+const place = (at) => `left:${at.x}px;top:${at.y}px;width:${at.w}px;${at.h ? `height:${at.h}px` : ''}`;
+
+function pedalHtml(item, at, where, i, count, column, open) {
+    const def = PEDALS[item.type];
+    const path = `${where}.${i}`;
+    const name = esc(def.name);
+    const knobs = def.knobs.map((k) => knobHtml(k, item[k.key] ?? k.value, path)).join('');
+    const stomp = `<button type="button" class="rig-stomp" data-stomp="${path}" data-f="stomp.${path}" aria-pressed="${item.on}" aria-label="${name} on"><span></span></button>`;
+    const led = '<span class="rig-led" aria-hidden="true"></span>';
+    const button = (data, label, content, disabled = false) => `<button type="button" class="rig-tool" data-${data} data-f="${data}" aria-label="${label}" ${disabled ? 'disabled' : ''}>${content}</button>`;
+    const move = (by, label, content) => button(`move="${path}.${by}"`, `Move ${name} ${label}`, content, by < 0 ? i === 0 : i === count - 1);
+    const cls = `rig-pedal rig-pedal--${item.type}${item.on ? '' : ' is-off'}${column ? ' rig-pedal--strip' : ''}`;
+    if (column) {
+        return `<div class="${cls}" style="${place(at)}" role="group" aria-label="${name}">
+          <div class="rig-strip">
+            <button type="button" class="rig-strip-name" data-open="${path}" data-f="open.${path}" aria-expanded="${open}"><span>${name}</span><small>${open ? 'Hide knobs' : 'Show knobs'}</small></button>
+            ${led}${stomp}
+          </div>
+          ${open ? `<div class="rig-knobs">${knobs}</div>
+          <div class="rig-tools">${move(-1, 'earlier', 'Earlier')}${move(1, 'later', 'Later')}${button(`reset="${path}"`, `Reset ${name}`, 'Reset')}${button(`remove="${path}"`, `Remove ${name}`, 'Remove')}</div>` : ''}
+        </div>`;
+    }
+    const icon = (n) => `<i class="bi-${n}" aria-hidden="true"></i>`;
+    return `<div class="${cls}" style="${place(at)}" role="group" aria-label="${name}">
+      <div class="rig-tools">${move(-1, 'earlier', icon('chevron-left'))}${button(`reset="${path}"`, `Reset ${name}`, icon('arrow-counterclockwise'))}${button(`remove="${path}"`, `Remove ${name}`, icon('x-lg'))}${move(1, 'later', icon('chevron-right'))}</div>
+      <div class="rig-knobs">${knobs}</div>
+      ${led}
+      <h3>${name}</h3>
+      ${stomp}
+    </div>`;
+}
+
+function ampHtml(preset, at, running) {
+    return `<section class="rig-amp" style="left:${at.x}px;top:${at.y}px;width:${at.w}px;height:${AMP_HEIGHT}px" aria-label="Amp head">
+      <div class="rig-amp-handle" aria-hidden="true"></div>
+      <div class="rig-amp-body">
+        <div class="rig-amp-grille">
+          <button type="button" class="rig-amp-plate" data-pick data-f="pick"><span>${esc(capture(preset))}</span><small>${preset.nam ? 'Change amp capture' : 'Choose amp capture'}</small></button>
+          ${preset.nam ? '<button type="button" class="rig-amp-remove" data-no-amp data-f="noamp" aria-label="Remove amp capture"><i class="bi-x-lg" aria-hidden="true"></i></button>' : ''}
+        </div>
+        <div class="rig-amp-face">
+          ${PRESET_KNOBS.map((k) => knobHtml(k, preset[k.key] ?? k.value, 'preset')).join('')}
+          <span class="rig-amp-lamp${running ? ' is-on' : ''}" aria-hidden="true"></span>
+        </div>
+      </div>
+    </section>`;
+}
+
+function cardHtml(p, i, active) {
+    const chip = (x) => `<i class="rig-pedal--${x.type}${x.on ? '' : ' is-off'}"></i>`;
+    return `<button type="button" class="rig-card" data-select="${i}" data-f="select.${i}" aria-pressed="${i === active}" title="Alt ${i + 1}">
+      <span class="rig-card-name">${esc(p.name)}</span><small>${esc(capture(p))}</small>
+      <span class="rig-chain" aria-hidden="true">${p.pre.map(chip).join('')}<i class="rig-chain-amp"></i>${p.post.map(chip).join('')}</span>
+    </button>`;
+}
+
+function menuHtml(state) {
+    const column = (where, title) => `<div role="group" aria-label="${title}"><b>${title}</b>${Object.entries(PEDALS)
+        .filter(([, d]) => where === 'post' || !d.after)
+        .map(([id, d]) => `<button type="button" data-add="${where}.${id}" data-f="add.${where}.${id}"><i class="rig-pedal--${id}" aria-hidden="true"></i>${esc(d.name)}</button>`).join('')}</div>`;
+    return `<div class="rig-menu-wrap">
+      <button type="button" class="btn btn-sm btn-theme-outline" data-menu data-f="menu" aria-expanded="${state.menu}">Add pedal</button>
+      ${state.menu ? `<div class="rig-menu">${column('pre', 'Before the amp')}${column('post', 'After the amp')}</div>` : ''}
+    </div>`;
+}
+
+/** The knobs open in the vertical chain, as the layout wants them. */
+const openAt = (path) => (path ? [path.split('.')[0], Number(path.split('.')[1])] : null);
+
+function presetsView({ settings, running, menu, open, width, coarse }) {
+    const p = settings.presets[settings.active];
+    const counts = (list) => list.map((x) => PEDALS[x.type].knobs.length);
+    const layout = boardLayout({ width, pre: counts(p.pre), post: counts(p.post), open: openAt(open), coarse });
+    const column = layout.kind === 'column';
+    const pedals = (where) => p[where].map((item, i) => pedalHtml(item, layout[where][i], where, i, p[where].length, column, open === `${where}.${i}`)).join('');
+    const jack = (at, text) => `<span class="rig-jack${at.centred ? ' is-centred' : ''}" style="left:${at.x}px;top:${at.y}px">${text}</span>`;
+    return `
+      <div class="rig-cards" role="group" aria-label="Presets">${settings.presets.map((x, i) => cardHtml(x, i, settings.active)).join('')}</div>
+      <div class="rig-head"><h3>${esc(p.name)} signal chain</h3>${menuHtml({ menu })}</div>
+      <div class="rig-scroll"><div class="rig-board" style="width:${layout.width}px;height:${layout.height}px">
+        <svg width="${layout.width}" height="${layout.height}" aria-hidden="true"><path d="${layout.wire}"/></svg>
+        ${jack(layout.jacks.in, 'Guitar')}
+        ${pedals('pre')}
+        ${ampHtml(p, layout.amp, running)}
+        ${pedals('post')}
+        ${jack(layout.jacks.out, 'Output')}
+      </div></div>`;
+}
+
+const switchHtml = (data, label, on) => `<label class="rig-row"><span>${label}</span>
+  <span class="form-check form-switch rig-switch"><input class="form-check-input" type="checkbox" role="switch" data-${data} data-f="${data}" ${on ? 'checked' : ''}></span></label>`;
+
+/** `parts` is null with no guitar tab open, else `{ ranges, fixed }`. */
+function songView({ settings, parts, tuningNote, width }) {
+    const name = (slot) => settings.presets[slot]?.name || SLOTS[slot];
+    const title = (r) => r.section || (r.from === r.to ? `Bar ${r.from}` : `Bars ${r.from} to ${r.to}`);
+    const detail = (r) => [r.section && (r.from === r.to ? `Bar ${r.from}` : `Bars ${r.from} to ${r.to}`), r.why].filter(Boolean).join(' · ');
+    let list = '';
+    if (settings.auto && !parts) list = '<p class="rig-note">Open a guitar tab to see its parts.</p>';
+    else if (settings.auto) {
+        list = `${width >= 600 ? `<div class="rig-timeline" aria-hidden="true">${parts.ranges.map((r) => `<span style="flex:${r.to - r.from + 1} 1 0"><b>${esc(name(r.slot))}</b><small>${esc(title(r))}</small></span>`).join('')}</div>` : ''}
+          ${parts.ranges.map((r) => `<div class="rig-row"><span>${esc(title(r))} <small>${esc(detail(r))}</small></span>
+            <span class="rig-segs" role="group" aria-label="Preset for ${esc(title(r))}">${SLOTS.map((_, i) => `<button type="button" class="rig-seg" data-part="${r.from}.${r.to}.${i}" data-f="part.${r.from}.${i}" aria-pressed="${r.slot === i}">${esc(name(i))}</button>`).join('')}</span></div>`).join('')}
+          ${parts.fixed ? '<div><button type="button" class="btn btn-sm btn-theme-outline" data-reset-map data-f="resetmap">Reset to automatic</button></div>' : ''}`;
+    }
+    return `<div class="rig-list">
+      ${switchHtml('auto', 'Switch presets with the tab', settings.auto)}
+      ${list}
+      <h3 class="rig-heading">Tuning</h3>
+      ${switchHtml('match', "Match the tab's tuning", settings.match)}
+      ${settings.match ? `<label class="rig-row"><span>Your guitar <small id="rigTuningNote">${esc(tuningNote)}</small></span><select class="form-select" data-guitar data-f="guitar">${TUNINGS.map((t) => option(t.id, t.name, settings.guitar)).join('')}</select></label>` : ''}
+    </div>`;
+}
+
+function soundView({ settings, devices, running, calibrating }) {
+    const d = settings.device;
+    const field = (label, control) => `<label class="rig-field"><span>${label}</span>${control}</label>`;
+    const select = (key, options) => `<select class="form-select" data-device="${key}" data-f="device.${key}">${options}</select>`;
+    return `<div class="rig-list rig-sound">
+      ${field('Input', select('input', `<option value="">Choose your guitar's input</option>${devices.inputs.map((x) => option(x.id, x.name, d.input)).join('')}`))}
+      ${field('Output', select('output', `<option value="">System default</option>${devices.outputs.map((x) => option(x.id, x.name, d.output)).join('')}`))}
+      ${field('Buffer', select('buffer', [64, 128, 256].map((n) => option(n, `${n} samples`, d.buffer)).join('')))}
+      ${field('Input gain (dB)', `<input type="number" class="form-control" data-gain data-f="gain" min="-36" max="36" step="1" value="${settings.calibration.input_db}">`)}
+      <p class="rig-note">${calibrating ? 'Strum as hard as you ever play. The output is off for 10 seconds.' : 'Sets the input gain from how hard you strum.'}</p>
+      <div><button type="button" class="btn btn-sm btn-theme-outline" data-calibrate data-f="calibrate" ${running && !calibrating ? '' : 'disabled'}>${calibrating ? 'Listening' : 'Calibrate'}</button></div>
+    </div>`;
+}
+
+export function rigHtml(state) {
+    const { view, running, message, width, settings } = state;
+    const tabs = [['presets', 'Presets'], ['song', width < 520 ? 'This song' : 'Song switching'], ['sound', 'Sound card']];
+    const status = running ? `On${width < 520 ? '' : `, playing ${settings.presets[settings.active]?.name || ''}`}` : 'Off';
+    return `
+      <div class="rig-bar">
+        <div class="rig-tabs" role="tablist">${tabs.map(([id, label]) => `<button type="button" role="tab" data-view="${id}" data-f="view.${id}" aria-selected="${view === id}">${label}</button>`).join('')}</div>
+        <span class="rig-power"><span class="rig-status">${esc(status)}</span>
+        <button type="button" class="btn btn-sm btn-theme-primary px-4" data-power data-f="power">${running ? 'Stop' : 'Start'}</button></span>
+      </div>
+      ${message ? `<p class="rig-note rig-error" role="alert">${esc(message)}</p>` : ''}
+      ${view === 'song' ? songView(state) : view === 'sound' ? soundView(state) : presetsView(state)}`;
+}

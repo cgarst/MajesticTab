@@ -6740,37 +6740,131 @@ html:not(.native-vertical) body.native-tabbar.library-view-active .lib-status.is
 html.native-vertical body.native-tabbar.library-view-active .lib-status { left: calc(var(--native-rail-left, 88px) + 12px); right: auto; width: 220px; bottom: 12px; }
 html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large { padding: 12px 14px; border-radius: var(--r-card); background: var(--s2); box-shadow: var(--shadow-float); }
 
-/* Guitar rig (rig/rig.js): flat rows on the ground ladder; the dot marks the preset being heard */
-.rig-modal-card { max-width: 560px; width: 100%; }
-.rig-modal-body { overflow-y: auto; }
-.theme-modal-backdrop.tool-embedded .rig-modal-body { overflow: visible; max-height: none; }
-.rig-row, .rig-field { display: flex; align-items: center; gap: 8px; min-height: 56px; margin: 0; }
-.rig-name { flex: 1; min-width: 0; display: flex; flex-direction: column; color: var(--ink); }
-.rig-name small, .rig-note { color: var(--ink2); overflow-wrap: anywhere; }
-.rig-note { margin: 4px 0 8px; font-size: 14px; }
+/* Guitar rig (rig/rig.js): an amp head and a line of pedals, flat like everything else. The pedal and amp colors are a
+   named exception to the color rule (agents/ui-principles.md): the same in every theme, as on real gear. */
+.rig-modal-card { max-width: 1100px; width: 100%; }
+.rig-modal-body { overflow-y: auto; scrollbar-gutter: stable; }
+.rig-modal-body > * { flex-shrink: 0; } /* or the board shrinks and cuts off the footswitches */
+.theme-modal-backdrop.tool-embedded .rig-modal-body { overflow: visible; max-height: none; scrollbar-gutter: auto; }
+.rig-modal-body { --rig-shell: #2b2833; --rig-grille: #121017; --rig-face: #d9d6cd; --rig-face-ink: #1d1b22; --rig-dial: #17151c; --rig-led: #ff5a4d; }
+.rig-modal-body button { border: 0; background: transparent; color: var(--ink); border-radius: var(--r-control); }
+.rig-modal-body button:focus-visible { outline: 2px solid var(--hue); outline-offset: 2px; }
+.rig-modal-body button:disabled { opacity: .35; }
+.rig-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; }
+.rig-tabs { display: flex; gap: 4px; flex: 1 0 auto; }
+.rig-modal-body .rig-tabs button { min-height: 44px; padding: 0 10px; color: var(--ink2); white-space: nowrap; }
+.rig-modal-body .rig-tabs button[aria-selected="true"] { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
+.rig-power { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.rig-status { color: var(--ink2); font-size: 14px; }
+.rig-note { margin: 4px 0 8px; font-size: 14px; color: var(--ink2); overflow-wrap: anywhere; }
 .rig-error { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); border-radius: var(--r-control); padding: 8px 12px; }
-.rig-select { flex: 1; min-width: 0; min-height: 56px; display: flex; align-items: center; gap: 8px; border: 0; border-radius: var(--r-control); background: transparent; padding: 4px 12px; text-align: start; }
-.rig-preset[aria-current="true"] .rig-select { background: color-mix(in srgb, var(--ink) 9%, transparent); }
-.rig-preset[aria-current="true"] .rig-select::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--hue); }
-@media (hover: hover) { .rig-select:hover, .rig-action:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 5%, transparent); } }
-.rig-action { flex: none; min-width: 44px; min-height: 44px; border: 0; border-radius: var(--r-control); background: transparent; color: var(--ink2); padding: 0 12px; }
-.rig-action:disabled { opacity: .4; }
-.rig-heading { font-family: var(--font-display); font-size: 18px; color: var(--ink); margin: 16px 0 4px; }
-.rig-field > span:first-child { flex: 1; color: var(--ink); }
-.rig-field .form-select, .rig-field .form-control { width: 60%; min-height: 36px; font-size: 14px; }
-@media (pointer: coarse) { .rig-field .form-control { min-height: 44px; } }
-/* style.css rings and glows every range thumb (input[type=range]), which outranks .form-range */
-.rig-modal-body input.form-range::-webkit-slider-thumb { border: 0; box-shadow: none; width: 18px; height: 18px; }
-.rig-modal-body input.form-range::-moz-range-thumb { border: 0; box-shadow: none; }
-.rig-modal-body input.form-range::-moz-range-track { border: 0; }
+
+/* Presets: three cards with the chain in miniature */
+.rig-cards { display: flex; gap: 8px; }
+.rig-modal-body .rig-card { flex: 1 1 0; min-width: 0; min-height: 80px; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; text-align: start; background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.rig-modal-body .rig-card[aria-pressed="true"] { background: color-mix(in srgb, var(--ink) 13%, transparent); }
+.rig-card-name { font: 700 22px/1.1 var(--font-display); }
+.rig-card[aria-pressed="true"] .rig-card-name::before, .rig-seg[aria-pressed="true"]::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--hue); vertical-align: middle; }
+.rig-card small { max-width: 100%; color: var(--ink2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rig-chain { display: flex; gap: 3px; height: 12px; max-width: 100%; overflow: hidden; }
+.rig-chain i { width: 10px; flex: none; border-radius: 2px; background: var(--pedal); }
+.rig-chain i.is-off { opacity: .35; }
+.rig-chain .rig-chain-amp { width: 22px; background: var(--ink2); }
+.rig-head { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+.rig-head h3 { flex: 1; margin: 0; font: 700 24px/1.1 var(--font-display); color: var(--ink); }
+
+/* The Add pedal menu */
+.rig-menu-wrap { position: relative; }
+.rig-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; width: min(360px, calc(100vw - 48px)); padding: 8px; border-radius: var(--r-card); background: var(--s3); box-shadow: var(--shadow-float); transform-origin: top right; animation: rig-in var(--dur-base) var(--ease-out); }
+.rig-menu.is-closing { animation: rig-out var(--dur-fast) ease-in forwards; }
+.rig-menu > div { flex: 1 1 150px; }
+.rig-menu b { display: block; padding: 4px 8px; font-size: 13px; font-weight: 600; color: var(--ink2); }
+.rig-modal-body .rig-menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 0 8px; text-align: start; }
+.rig-menu i { width: 12px; height: 12px; flex: none; border-radius: 3px; background: var(--pedal); }
+@media (pointer: coarse) { .rig-modal-body .rig-menu button { min-height: 44px; } }
+@media (hover: hover) { .rig-modal-body .rig-menu button:hover, .rig-modal-body .rig-tabs button:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); } }
+@keyframes rig-in { from { opacity: 0; transform: scale(.96); } }
+@keyframes rig-out { to { opacity: 0; transform: scale(.98); } }
+
+/* The board: everything is placed by boardLayout.js, with the cable behind */
+.rig-scroll { overflow-x: auto; margin-top: 16px; }
+.rig-board { position: relative; }
+.rig-board > svg { position: absolute; left: 0; top: 0; }
+.rig-board > svg path { fill: none; stroke: color-mix(in srgb, var(--ink2) 75%, var(--ground)); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.rig-jack { position: absolute; color: var(--ink2); font-size: 14px; white-space: nowrap; }
+.rig-jack.is-centred { transform: translateX(-50%); }
+
+.rig-amp { position: absolute; }
+.rig-amp-handle { width: 140px; height: 12px; margin: 0 auto; border-radius: 10px 10px 0 0; background: var(--rig-shell); }
+.rig-amp-body { height: 236px; padding: 12px; border-radius: 18px; background: var(--rig-shell); }
+.rig-amp-grille { position: relative; height: 90px; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: conic-gradient(var(--rig-shell) 25%, var(--rig-grille) 0 50%, var(--rig-shell) 0 75%, var(--rig-grille) 0) 0 0 / 8px 8px; }
+.rig-modal-body .rig-amp-plate { display: flex; flex-direction: column; justify-content: center; max-width: calc(100% - 96px); min-height: 60px; padding: 4px 18px; background: var(--rig-face); color: var(--rig-face-ink); }
+.rig-amp-plate span { max-width: 100%; font: 700 26px/1.1 var(--font-display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rig-amp-plate small { font-size: 12px; }
+.rig-modal-body .rig-amp-remove { position: absolute; right: 4px; top: 4px; width: 36px; height: 36px; color: var(--rig-face); background: var(--rig-shell); }
+.rig-amp-face { height: 112px; margin-top: 10px; display: flex; align-items: center; justify-content: space-evenly; border-radius: 8px; background: var(--rig-face); color: var(--rig-face-ink); }
+.rig-amp-lamp { width: 18px; height: 18px; flex: none; border: 4px solid #8a8d96; border-radius: 50%; background: var(--rig-dial); }
+.rig-amp-lamp.is-on { background: var(--rig-led); }
+
+/* Knobs: a dial drawn over an invisible range input */
+.rig-knob { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 64px; text-align: center; }
+.rig-knob input[type="range"] { position: absolute; z-index: 1; left: 10px; top: 0; width: 44px; height: 44px; margin: 0; opacity: 0; cursor: ns-resize; touch-action: none; }
+.rig-dial { position: relative; width: 44px; height: 44px; border-radius: 50%; background: var(--rig-dial); transform: rotate(var(--turn)); }
+.rig-dial::after { content: ''; position: absolute; left: 21px; top: 4px; width: 3px; height: 15px; border-radius: 2px; background: #fff; }
+.rig-knob input:focus-visible + .rig-dial { outline: 3px solid var(--hue); outline-offset: 2px; }
+.rig-knob b { font-size: 12px; font-weight: 600; line-height: 1.3; white-space: nowrap; }
+.rig-knob output { font-size: 11px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+
+/* Pedals: one color per type */
+.rig-pedal--compressor { --pedal: #b83a31; --pedal-ink: #fff; }
+.rig-pedal--eq { --pedal: #c9ced6; --pedal-ink: #14121a; }
+.rig-pedal--chorus { --pedal: #2a63b0; --pedal-ink: #fff; }
+.rig-pedal--flanger { --pedal: #6d4aa8; --pedal-ink: #fff; }
+.rig-pedal--phaser { --pedal: #e8912f; --pedal-ink: #14121a; }
+.rig-pedal--tremolo { --pedal: #2f6f45; --pedal-ink: #fff; }
+.rig-pedal--delay { --pedal: #1d6b6f; --pedal-ink: #fff; }
+.rig-pedal--tape_delay { --pedal: #c29a63; --pedal-ink: #14121a; }
+.rig-pedal--ping_pong { --pedal: #d9719f; --pedal-ink: #14121a; }
+.rig-pedal--reverb { --pedal: #38457f; --pedal-ink: #fff; }
+.rig-pedal { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 6px 6px 8px; border-radius: 14px 14px 10px 10px; background: var(--pedal); color: var(--pedal-ink); }
+/* Bypassed: the color drains, and the light is out */
+.rig-pedal.is-off { background: color-mix(in srgb, var(--pedal) 28%, var(--rig-shell)); color: #fff; }
+.rig-pedal h3 { margin: 0; font: 700 22px/1.1 var(--font-display); white-space: nowrap; color: inherit; }
+.rig-pedal .rig-knobs { display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 8px 4px; height: 168px; flex: none; }
+.rig-tools { display: flex; justify-content: space-between; width: 100%; }
+.rig-modal-body .rig-tools button { min-width: 32px; height: 32px; padding: 0 4px; color: inherit; }
+@media (pointer: coarse) { .rig-modal-body .rig-tools button { height: 44px; } }
+@media (hover: hover) { .rig-modal-body .rig-tools button:hover:not(:disabled) { background: rgba(0, 0, 0, .18); } }
+.rig-led { width: 14px; height: 14px; flex: none; border: 2px solid rgba(255, 255, 255, .35); border-radius: 50%; background: var(--rig-dial); }
+.rig-pedal:not(.is-off) .rig-led { border-color: #fff; background: var(--rig-led); }
+.rig-modal-body .rig-stomp { width: 56px; height: 56px; flex: none; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%; }
+.rig-stomp span { width: 48px; height: 48px; border: 6px solid #8a8d96; border-radius: 50%; background: #d9dbe0; transition: transform var(--dur-fast) var(--ease-out); }
+.rig-stomp:active span { transform: scale(.9); }
+
+/* The narrow chain: pedals as strips, knobs on demand */
+.rig-pedal--strip { padding: 7px 8px; border-radius: 12px; }
+.rig-strip { display: flex; align-items: center; gap: 10px; width: 100%; height: 56px; flex: none; }
+.rig-modal-body .rig-strip-name { flex: 1; min-width: 0; height: 56px; display: flex; flex-direction: column; justify-content: center; padding: 0 8px; text-align: start; color: inherit; }
+.rig-strip-name span { font: 700 22px/1.1 var(--font-display); }
+.rig-strip-name small { font-size: 12px; }
+.rig-pedal--strip .rig-knobs { height: auto; width: 100%; gap: 8px 16px; }
+.rig-modal-body .rig-pedal--strip .rig-tools button { height: 44px; padding: 0 8px; }
+
+/* This song and Sound card: rows on the ground ladder */
+.rig-list { display: flex; flex-direction: column; gap: 4px; }
+.rig-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-height: 56px; margin: 0; padding: 6px 12px; border-radius: var(--r-control); background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--ink); }
+.rig-row small { margin-left: 6px; color: var(--ink2); }
+.rig-row .form-select { width: auto; min-height: 44px; }
 .rig-switch.form-check { margin: 0; flex: none; }
-.rig-range.rig-field > .rig-name { flex: 1; }
-.rig-range.rig-field .form-select { width: 9em; flex: none; }
-.rig-pedal { background: color-mix(in srgb, var(--ink) 5%, transparent); border-radius: var(--r-card); padding: 0 8px; margin-bottom: 8px; }
-.rig-knob { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 0; }
-.rig-knob > span { width: 9em; flex: none; color: var(--ink2); font-size: 14px; }
-.rig-knob input { flex: 1; min-width: 0; }
-.rig-knob output { width: 5em; flex: none; text-align: end; font-size: 14px; color: var(--ink); font-variant-numeric: tabular-nums; }
-.rig-add { min-height: 44px; margin-bottom: 8px; }
-.rig-foot { display: flex; justify-content: flex-end; padding: 16px 0 8px; }
+.rig-segs { display: flex; flex-wrap: wrap; gap: 4px; }
+.rig-modal-body .rig-seg { min-width: 88px; min-height: 44px; padding: 0 12px; background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.rig-modal-body .rig-seg[aria-pressed="true"] { background: color-mix(in srgb, var(--ink) 15%, transparent); }
+.rig-timeline { display: flex; gap: 3px; margin: 4px 0; }
+.rig-timeline span { display: flex; flex-direction: column; min-width: 0; padding: 6px 10px; border-radius: var(--r-control); background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); white-space: nowrap; overflow: hidden; }
+.rig-timeline small { color: var(--ink2); overflow: hidden; text-overflow: ellipsis; }
+.rig-heading { font-family: var(--font-display); font-size: 22px; color: var(--ink); margin: 16px 0 4px; }
+.rig-sound { gap: 16px; max-width: 520px; }
+.rig-field { display: flex; flex-direction: column; gap: 4px; margin: 0; color: var(--ink2); }
+.rig-field .form-select, .rig-field .form-control { min-height: 44px; }
+@media (prefers-reduced-motion: reduce) { .rig-menu, .rig-menu.is-closing { animation: none; } .rig-stomp span { transition: none; } }
 #rigToggleBtn.rig-on i { color: var(--hue); }
