@@ -6771,7 +6771,7 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 /* Lit while the rig is on, like the switch on an amp */
 :is(.rig-modal-body, .guitar-menu) .rig-power-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; font-size: 20px; }
 .rig-note { margin: 4px 0 8px; font-size: 14px; color: var(--ink2); overflow-wrap: anywhere; }
-.rig-picker .rig-note { flex: 1 1 220px; margin: 0; }
+.rig-picker .rig-note { flex: 1 1 150px; margin: 0; }
 .rig-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
 .rig-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .rig-offer .rig-note { flex: 1 1 220px; margin: 0; }
@@ -6794,7 +6794,7 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 .rig-chain i.is-off { opacity: .35; }
 .rig-chain .rig-chain-amp { width: 22px; background: var(--ink2); }
 .rig-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
-.rig-head h3 { flex: 1 1 240px; margin: 0; font: 700 24px/1.1 var(--font-display); color: var(--ink); }
+.rig-head h3 { flex: 1 1 150px; margin: 0; font: 700 24px/1.1 var(--font-display); color: var(--ink); }
 
 /* The Add pedal menu */
 .rig-menu-wrap { position: relative; }
@@ -6803,6 +6803,11 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 .rig-menu > div { flex: 1 1 150px; }
 .rig-menu b { display: block; padding: 4px 8px; font-size: 13px; font-weight: 600; color: var(--ink2); }
 .rig-modal-body .rig-menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 0 8px; text-align: start; }
+.rig-modal-body .rig-more { min-width: 44px; min-height: 44px; }
+.rig-menu.is-list { flex-direction: column; flex-wrap: nowrap; width: 200px; }
+.rig-menu.is-list > div { flex: none; }
+.rig-modal-body .rig-menu button:disabled { opacity: .45; }
+.rig-modal-body .rig-menu button.is-confirming { color: var(--danger, #f87171); font-weight: 600; }
 .rig-menu i { width: 12px; height: 12px; flex: none; border-radius: 3px; background: var(--pedal); }
 @media (pointer: coarse) { .rig-modal-body .rig-menu button { min-height: 44px; } }
 @media (hover: hover) { .rig-modal-body .rig-menu button:hover, .rig-modal-body .rig-tabs button:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); } }

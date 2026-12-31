@@ -71,7 +71,7 @@ const songDrafts = new Map();
 let running = false;
 let view = 'presets'; // 'presets' | 'song' | 'sound'
 let openPedal = null; // 'pre.0': the pedal showing its knobs in the narrow chain
-let menu = false; // the Add pedal menu
+let menu = false; // the open menu: 'add' pedal, or more actions for the 'rig' or the 'preset'
 let naming = null; // the name being typed for the chosen rig
 let deleting = false; // Delete was pressed once
 let picking = null; // { bundle, sounds: [{ rig, tone }] }: an imported file with several sounds, one to be chosen
@@ -737,10 +737,11 @@ function chooseSystem(system) {
     settings.device = { ...settings.device, ...(last?.input ? last : first), system, kept };
 }
 
-/** Closes the Add pedal menu, letting it fade out first. */
+/** Closes the open menu, letting it fade out first. */
 function closeMenu() {
     if (!menu) return;
     menu = false;
+    deleting = false;
     const el = $('rigModalBody')?.querySelector('.rig-menu');
     if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return render();
     el.classList.add('is-closing');
@@ -755,6 +756,13 @@ function onClick(e) {
     if (deleting && !('rigDelete' in d)) { deleting = false; render(); }
     // Doing anything else drops the choice of an imported preset
     if (picking && !('take' in d)) { picking = null; render(); }
+    // Choosing from a menu closes it; Delete stays to be confirmed
+    if (menu && b.closest('.rig-menu') && !('rigDelete' in d)) {
+        const from = menu;
+        menu = false;
+        render();
+        $('rigModalBody').querySelector(`[data-f="menu.${from}"]`)?.focus({ preventScroll: true });
+    }
     if ('power' in d) { if (running) stop(); else start(); }
     else if (d.latency) latencyStep(d.latency).catch(failed('The latency check did not run'))
     else if ('rigKeep' in d) saveEdits();
@@ -786,7 +794,7 @@ function onClick(e) {
         if (!deleting) { deleting = true; render(); }
         else { removeRig(settings); rigChanged(false); }
     }
-    else if ('menu' in d) { if (menu) closeMenu(); else { menu = true; render(); } }
+    else if (d.menu) { if (menu === d.menu) closeMenu(); else { menu = d.menu; deleting = false; render(); } }
     else if (d.add) {
         const [where, type] = d.add.split('.');
         presetNow()[where].push(pedal(type));
@@ -1051,7 +1059,7 @@ export async function initRig() {
     body.addEventListener('dblclick', onDoubleClick);
     // The layout follows the room the rig has: the dialog, or the Tools page
     new ResizeObserver(() => { if (body.clientWidth && body.clientWidth !== drawnWidth) render(); }).observe(body);
-    // Escape closes the Add pedal menu alone: caught before the app's Back closes the whole dialog
+    // Escape closes an open menu alone: caught before the app's Back closes the whole dialog
     window.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape' || !(menu || naming !== null || deleting) || modal.style.display === 'none') return;
         e.preventDefault();
@@ -1059,8 +1067,9 @@ export async function initRig() {
         if (naming !== null) finishNaming(false);
         else if (deleting) { deleting = false; render(); }
         else {
+            const from = menu;
             closeMenu();
-            body.querySelector('[data-f="menu"]')?.focus({ preventScroll: true });
+            body.querySelector(`[data-f="menu.${from}"]`)?.focus({ preventScroll: true });
         }
     }, true);
     window.addEventListener('keydown', (e) => {

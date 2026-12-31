@@ -6157,7 +6157,7 @@ function renderToolsView(container) {
         { id: 'metronome', group: 'practice', title: 'Metronome', readout: () => `${metronome.bpm} bpm`, watch: ['metroBpm'] }
     ];
     // Listed once this build says it has the rig (rig/rig.js): the page can be drawn before that is known
-    tools.push({ id: 'rig', group: 'practice', title: 'NAM Rig', readout: () => ($('rigToggleBtn')?.classList.contains('rig-on') ? 'On' : ''), available: rigAvailable });
+    tools.push({ id: 'rig', group: 'practice', title: 'NAM Rig', readout: () => ($('rigToggleBtn')?.classList.contains('rig-on') ? 'On' : ''), available: rigAvailable, watch: ['rigStatusLabel'] });
     if ($('jamToggleBtn') && $('jamPill') && $('jamPill').style.display !== 'none') tools.push({ id: 'jam', group: 'practice', title: 'Jam', readout: jamReadout, watch: ['jamStatusLabel'] });
     // Over web access Import files and the bulk tools add to the library, so each is listed only while the computer allows changes
     const webChanges = isWebRemote() ? { available: () => window.__MT_REMOTE__.allowsChanges() } : {};

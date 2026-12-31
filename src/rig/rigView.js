@@ -76,23 +76,32 @@ function cardHtml(p, i, active) {
     </button>`;
 }
 
+/** A menu button and, while it is the one open, its menu. */
+const menuWrap = (name, menu, button, content, cls = '') => `<div class="rig-menu-wrap">
+      <button type="button" class="btn btn-sm btn-theme-outline${button.cls || ''}" data-menu="${name}" data-f="menu.${name}" aria-expanded="${menu === name}"${button.label ? ` aria-label="${button.label}"` : ''}>${button.html}</button>
+      ${menu === name ? `<div class="rig-menu${cls}">${content}</div>` : ''}
+    </div>`;
+
+/** The actions seldom wanted, behind a three-dots button: groups of items, a gap between them. */
+const moreHtml = (name, menu, label, groups) => menuWrap(name, menu, { html: '<i class="bi-three-dots" aria-hidden="true"></i>', label, cls: ' rig-more' },
+    groups.map((items) => `<div>${items.join('')}</div>`).join(''), ' is-list');
+
 function menuHtml(state) {
     const column = (where, title) => `<div role="group" aria-label="${title}"><b>${title}</b>${Object.entries(PEDALS)
         .filter(([, d]) => where === 'post' || !d.after)
         .map(([id, d]) => `<button type="button" data-add="${where}.${id}" data-f="add.${where}.${id}"><i class="rig-pedal--${id}" aria-hidden="true"></i>${esc(d.name)}</button>`).join('')}</div>`;
-    return `<div class="rig-menu-wrap">
-      <button type="button" class="btn btn-sm btn-theme-outline" data-menu data-f="menu" aria-expanded="${state.menu}">Add pedal</button>
-      ${state.menu ? `<div class="rig-menu">${column('pre', 'Before the amp')}${column('post', 'After the amp')}</div>` : ''}
-    </div>`;
+    return menuWrap('add', state.menu, { html: 'Add pedal' }, column('pre', 'Before the amp') + column('post', 'After the amp'));
 }
 
 /** The knobs open in the vertical chain, as the layout wants them. */
 const openAt = (path) => (path ? [path.split('.')[0], Number(path.split('.')[1])] : null);
 
-function rigPicker({ settings, naming, deleting, song, edited }) {
+function rigPicker({ settings, menu, naming, deleting, song, edited }) {
     const button = (data, label, extra = 'btn-theme-outline', disabled = false) => `<button type="button" class="btn btn-sm ${extra}" data-rig-${data} data-f="rig${data}" ${disabled ? 'disabled' : ''}>${label}</button>`;
-    // Heard at once, kept only on Save
-    const keep = `${button('keep', 'Save', 'btn-theme-outline', !edited)}${button('revert', 'Reset', 'btn-theme-outline', !edited)}`;
+    const item = (data, label, extra = '', disabled = false) => `<button type="button"${extra ? ` class="${extra}"` : ''} data-rig-${data} data-f="rig${data}" ${disabled ? 'disabled' : ''}>${label}</button>`;
+    const files = [item('import', 'Import rig'), item('export', 'Export rig')];
+    // Heard at once, kept only on Save: offered when there is something to keep
+    const keep = edited ? `${button('keep', 'Save')}${button('revert', 'Reset')}` : '';
     const mark = `rig-edited${edited ? ' setting-changed' : ''}`;
     if (naming !== null) {
         return `<div class="rig-picker"><label for="rigName">Rig name</label>
@@ -101,13 +110,15 @@ function rigPicker({ settings, naming, deleting, song, edited }) {
     }
     if (song.inForce) {
         return `<div class="rig-picker"><p class="rig-note"><span class="${mark}">${esc(song.name)}, ${song.inForce === 'saved' ? 'saved with this song. Changes here stay with the song.' : 'which came with this song.'}</span></p>
-          ${keep}${button('export', 'Export')}${button('import', 'Import')}</div>`;
+          ${moreHtml('rig', menu, 'More rig actions', [files])}${keep}</div>`;
     }
     return `<div class="rig-picker"><label for="rigChoice" class="${mark}">Rig</label>
       <select class="form-select" id="rigChoice" data-rig data-f="rig">${settings.rigs.map((r, i) => option(i, r.name, settings.rig)).join('')}</select>
-      ${keep}${button('new', 'New')}${button('copy', 'Duplicate')}${button('rename', 'Rename')}
-      ${button('delete', deleting ? 'Delete this rig?' : 'Delete', deleting ? 'btn-theme-danger is-confirming' : 'btn-theme-outline', settings.rigs.length < 2)}
-      ${button('export', 'Export')}${button('import', 'Import')}</div>`;
+      ${moreHtml('rig', menu, 'More rig actions', [
+          [item('new', 'New rig'), item('copy', 'Duplicate'), item('rename', 'Rename')],
+          files,
+          [item('delete', deleting ? 'Delete this rig?' : 'Delete', deleting ? 'is-confirming' : '', settings.rigs.length < 2)],
+      ])}${keep}</div>`;
 }
 
 function presetsView({ settings, running, menu, picking, open, width, coarse, naming, deleting, song, edited }) {
@@ -118,11 +129,13 @@ function presetsView({ settings, running, menu, picking, open, width, coarse, na
     const pedals = (where) => p[where].map((item, i) => pedalHtml(item, layout[where][i], where, i, p[where].length, column, open === `${where}.${i}`)).join('');
     const jack = (at, text) => `<span class="rig-jack${at.centred ? ' is-centred' : ''}" style="left:${at.x}px;top:${at.y}px">${text}</span>`;
     return `
-      ${rigPicker({ settings, naming, deleting, song, edited })}
+      ${rigPicker({ settings, menu, naming, deleting, song, edited })}
       <div class="rig-cards" role="group" aria-label="Presets">${settings.presets.map((x, i) => cardHtml(x, i, settings.active)).join('')}</div>
       <div class="rig-head"><h3>${esc(p.name)} signal chain</h3>
-        <button type="button" class="btn btn-sm btn-theme-outline" data-preset-import data-f="presetimport">Import preset</button>
-        <button type="button" class="btn btn-sm btn-theme-outline" data-preset-export data-f="presetexport">Export preset</button>${menuHtml({ menu })}</div>
+        ${moreHtml('preset', menu, 'More preset actions', [[
+            '<button type="button" data-preset-import data-f="presetimport">Import preset</button>',
+            '<button type="button" data-preset-export data-f="presetexport">Export preset</button>',
+        ]])}${menuHtml({ menu })}</div>
       ${picking ? chooseHtml(picking, p) : ''}
       <div class="rig-scroll"><div class="rig-board" style="width:${layout.width}px;height:${layout.height}px">
         <svg width="${layout.width}" height="${layout.height}" aria-hidden="true"><path d="${layout.wire}"/></svg>
