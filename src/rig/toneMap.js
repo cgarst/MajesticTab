@@ -55,7 +55,9 @@ export function classify(track) {
     if (!gain) { gain = gainOfName(track.name); gainWhy = 'track name'; }
     if (!gain) { gain = gainOfProgram(track.program); gainWhy = 'instrument'; }
     if (!gain) { gain = 'driven'; gainWhy = 'guess'; }
-    const trackRole = LEAD_WORDS.test(track.name) ? 'lead' : RHYTHM_WORDS.test(track.name) ? 'rhythm' : null;
+    // A part named for both ("Lead / Rhythm Extras") plays either, so the name says neither
+    const [namedLead, namedRhythm] = [LEAD_WORDS.test(track.name), RHYTHM_WORDS.test(track.name)];
+    const trackRole = namedLead === namedRhythm ? null : namedLead ? 'lead' : 'rhythm';
     let marked = null; // a solo named by a section or a note above the staff, up to the next section
     let soundRole = LEAD_WORDS.test(track.sound || '') ? 'lead' : null;
     let section = '';
@@ -113,14 +115,14 @@ const isGuitarSolo = (section) => !OTHERS_SOLO.test(section) && (sectionKind(sec
  */
 export function mainPart(tracks) {
     // A track called lead is not soloing all song: only solos and the notes themselves say when
-    const maps = tracks.map((t) => classify({ ...t, name: t.name.replace(/\blead\b/ig, '') }));
+    const maps = tracks.map((t) => classify(RHYTHM_WORDS.test(t.name) ? t : { ...t, name: t.name.replace(/\blead\b/ig, '') }));
     const bars = tracks[0]?.bars || [];
     let section = '';
     const out = bars.map((bar, i) => {
         if (bar.section !== null) section = bar.section;
         const playing = maps.filter((_, t) => sounding(tracks[t], i) && !(bar.section !== null && ringingOut(tracks, t, i))).map((map) => map[i]);
         const best = playing.reduce((a, b) => (!a || b.slot > a.slot ? b : a), null);
-        if (best?.slot === RHYTHM && melodyOver(tracks, i)) return { slot: LEAD, why: 'guessed from the notes', section };
+        if (best?.slot === RHYTHM && (melodyOver(tracks, i) || linesOverClean(tracks, maps, i))) return { slot: LEAD, why: 'guessed from the notes', section };
         return best ? { slot: best.slot, why: best.why, section } : { slot: null, why: 'nobody playing', section };
     });
     let last = out.find((b) => b.slot !== null)?.slot ?? CLEAN;
@@ -149,6 +151,18 @@ function ringingOut(tracks, t, i) {
         && tracks.some((other) => sounding(other, i) && !sounding(other, i - 1));
 }
 
+/** A single line, not chugged: what a melody is played as. */
+const line = (n) => n?.singles > 0.85 && n.palmMute <= 0.3;
+
+/**
+ * One guitar stays clean and every driven one plays a single line over it: the melody, whatever those parts are called.
+ */
+function linesOverClean(tracks, maps, i) {
+    const playing = tracks.map((t, k) => ({ notes: t.bars[i]?.notes, slot: maps[k][i].slot })).filter((t) => t.notes?.noteBeats);
+    const driven = playing.filter((t) => t.slot !== CLEAN);
+    return driven.length > 0 && driven.length < playing.length && driven.every((t) => line(t.notes));
+}
+
 /**
  * A guitar playing a single-note line high up the neck, an octave or more over another guitar: a melody, though it has
  * none of a solo's bends or speed. A part called rhythm is not one.
@@ -163,7 +177,6 @@ function melodyOver(tracks, i) {
 /** Guessed runs shorter than a part take the preset before them, unless a section starts there. */
 function smooth(out, bars) {
     // A solo that holds back for one bar, still a single line, is still the solo
-    const line = (n) => n?.singles > 0.85 && n.palmMute <= 0.3;
     for (let i = 1; i + 1 < out.length; i++) {
         if (out[i].why === 'guessed from the notes' && out[i].slot === RHYTHM && line(bars[i].notes) && bars[i].section === null && bars[i + 1].section === null
             && out[i - 1].slot === LEAD && out[i + 1].slot === LEAD) out[i] = { ...out[i], slot: LEAD };

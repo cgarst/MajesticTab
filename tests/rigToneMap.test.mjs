@@ -84,3 +84,19 @@ test('a solo that holds back for one bar is lead from its first bar', () => {
     const t = track([bar(), bar({ notes: shred }), bar({ notes: held }), bar({ notes: shred }), bar({ notes: shred })]);
     assert.deepEqual(slots(t), [RHYTHM, LEAD, LEAD, LEAD, LEAD]);
 });
+
+test('a part named for both lead and rhythm takes a solo', () => {
+    const solo = [bar({ section: 'Solo II' })];
+    assert.deepEqual(slots(track(solo, { name: 'Lead / Rhythm Extras' })), [LEAD]);
+    const rhythm = track(solo, { name: 'Rhythm Guitar' });
+    assert.equal(mainPart([rhythm, track(solo, { name: 'Lead / Rhythm Extras' })])[0].slot, LEAD);
+});
+
+test('single lines over a clean guitar are the melody, even from parts called rhythm', () => {
+    const line = { noteBeats: 2, singles: 1, chords: 0, fret: 7, pitch: 55, expression: 0, density: 0.5, palmMute: 0, letRing: 0 };
+    const clean = track([bar({ notes: { ...line, letRing: 1 } })], { program: 27 });
+    const rhythm = (notes) => track([bar({ notes })], { name: 'Rhythm Guitar' });
+    assert.equal(mainPart([clean, rhythm(line)])[0].slot, LEAD);
+    assert.equal(mainPart([clean, rhythm(line), rhythm(chugs)])[0].slot, RHYTHM, 'another still chugs');
+    assert.equal(mainPart([rhythm(line)])[0].slot, RHYTHM, 'no clean under it');
+});
