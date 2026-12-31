@@ -742,6 +742,7 @@ async function watchDevice() {
     if (restarting) return;
     const status = await invoke('rig_status').catch(() => null);
     if (!status || !running || restarting) return;
+    if (status.busy) return health.pause();
     // Not running: a device that went could not be opened again
     if (!status.running || status.lost) {
         appLog('warn', `rig lost its device: ${(status.events || []).join('; ') || status.session || 'no details'}`);

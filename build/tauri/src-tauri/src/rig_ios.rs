@@ -15,6 +15,15 @@ use objc2_avf_audio::{
 
 use rig::SAMPLE_RATE;
 
+/// Appends a line to `tmp/majestictab-ios.log`, which the shared log includes and a computer can read.
+pub fn log(line: &str) {
+    use std::io::Write;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() % 100_000);
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("majestictab-ios.log")) {
+        let _ = writeln!(file, "{now} rig: {line}");
+    }
+}
+
 /// Asks for the microphone, which an audio interface's input counts as. Blocks until the person answers.
 #[allow(deprecated)] // AVAudioApplication's replacement is iOS 17 and newer; the app runs on 15
 pub fn permission() -> Result<(), String> {
@@ -78,12 +87,15 @@ impl Session {
         let options = AVAudioSessionCategoryOptions::MixWithOthers
             | AVAudioSessionCategoryOptions::DefaultToSpeaker
             | AVAudioSessionCategoryOptions::AllowBluetoothA2DP;
+        log("setting the session's category");
         unsafe {
             session.setCategory_mode_options_error(category, mode, options).map_err(|e| e.to_string())?;
             // Preferences: the system may give other values, and the streams take what it gives
             let _ = session.setPreferredSampleRate_error(f64::from(SAMPLE_RATE));
             let _ = session.setPreferredIOBufferDuration_error(f64::from(buffer) / f64::from(SAMPLE_RATE));
+            log("activating the session");
             session.setActive_error(true).map_err(|e| e.to_string())?;
+            log("session active");
         }
         // Made before the input is checked, so that a refusal gives the session back
         let mut open = Session { port: String::new() };
@@ -103,8 +115,10 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         let session = unsafe { AVAudioSession::sharedInstance() };
+        log("deactivating the session");
         unsafe {
             let _ = session.setActive_withOptions_error(false, AVAudioSessionSetActiveOptions::NotifyOthersOnDeactivation);
+            log("restoring the session's category");
             if let (Some(category), Some(mode)) = (AVAudioSessionCategorySoloAmbient, AVAudioSessionModeDefault) {
                 let _ = session.setCategory_mode_options_error(category, mode, AVAudioSessionCategoryOptions::empty());
             }

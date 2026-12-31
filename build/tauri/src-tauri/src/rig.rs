@@ -13,7 +13,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError};
 use std::time::Duration;
 
 use rig::calibration::{Measured, measure};
@@ -130,8 +130,31 @@ impl Running {
     }
 }
 
+/// The running rig, and a lock that lets one start or stop go at a time. The first is never held while audio is
+/// opened or closed, which can hang: the status and the knobs wait on it, on the main thread.
 #[derive(Default)]
-pub struct Rig(Mutex<Option<Running>>, #[cfg(windows)] Bridge);
+pub struct Rig(Mutex<Option<Running>>, Mutex<()>, #[cfg(windows)] Bridge);
+
+/// A step of opening or closing the audio, in the log of the iOS app, so that a hang shows where it is.
+fn step(_line: &str) {
+    #[cfg(target_os = "ios")]
+    rig_ios::log(_line);
+}
+
+/// Closes the streams, and then on iOS the session.
+fn close(running: Option<Running>) {
+    let Some(running) = running else { return };
+    step("closing the streams");
+    #[cfg(target_os = "ios")]
+    {
+        let Running { live, session, .. } = running;
+        drop(live);
+        drop(session);
+    }
+    #[cfg(not(target_os = "ios"))]
+    drop(running);
+    step("closed");
+}
 
 #[derive(Serialize)]
 pub struct Devices {
@@ -153,6 +176,8 @@ pub struct Devices {
 #[derive(Default, Serialize)]
 pub struct Status {
     running: bool,
+    /// The audio is being opened or closed, so there is nothing to report yet.
+    busy: bool,
     active: usize,
     errors: usize,
     lost: bool,
@@ -226,6 +251,7 @@ pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) ->
     }
     let mut engine = Engine::new(&presets)?;
     engine.start_at(config.active);
+    let _turn = state.1.lock().unwrap_or_else(|e| e.into_inner());
     let mut running = state.0.lock().map_err(|e| e.to_string())?;
     match running.as_ref() {
         Some(r) if r.device == config.device && !r.lost() => {
@@ -236,7 +262,9 @@ pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) ->
         }
         _ => {
             // Closed first, so the same device can be opened again
-            *running = None;
+            let old = running.take();
+            drop(running);
+            close(old);
             let d = config.device.clone();
             let options = live::Options {
                 calibration: config.calibration,
@@ -247,8 +275,11 @@ pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) ->
             };
             #[cfg(target_os = "ios")]
             let session = rig_ios::Session::open(options.buffer)?;
+            step("opening the streams");
             let live = live::start(engine, &options)?;
+            step("streams open");
             live.control.transpose.store(config.transpose, Relaxed);
+            running = state.0.lock().map_err(|e| e.to_string())?;
             *running = Some(Running {
                 live,
                 #[cfg(target_os = "ios")]
@@ -265,9 +296,9 @@ pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) ->
     r.route(&config.background, config.backing_db);
     #[cfg(windows)]
     {
-        state.1.feed(Some(r.live.backing.clone()));
+        state.2.feed(Some(r.live.backing.clone()));
         if r.together {
-            return Ok(Backing { bridge: Some(state.1.address()?), turn_down: false });
+            return Ok(Backing { bridge: Some(state.2.address()?), turn_down: false });
         }
     }
     Ok(Backing { bridge: None, turn_down: cfg!(any(target_os = "macos", target_os = "ios", target_os = "android")) && r.together })
@@ -313,6 +344,7 @@ pub fn rig_status(state: State<'_, Rig>) -> Status {
             let (captured, played) = c.frames();
             Status {
                 running: true,
+                busy: false,
                 active: c.wanted.load(Relaxed),
                 errors: c.errors.load(Relaxed),
                 lost: r.lost(),
@@ -327,23 +359,25 @@ pub fn rig_status(state: State<'_, Rig>) -> Status {
                 session: String::new(),
             }
         }
-        None => Status::default(),
+        None => Status { busy: matches!(state.1.try_lock(), Err(TryLockError::WouldBlock)), ..Status::default() },
     }
 }
 
 #[tauri::command]
 pub async fn rig_stop(state: State<'_, Rig>) -> Result<(), String> {
-    *state.0.lock().map_err(|e| e.to_string())? = None;
+    step("stop asked for");
+    let _turn = state.1.lock().unwrap_or_else(|e| e.into_inner());
+    let old = state.0.lock().map_err(|e| e.to_string())?.take();
+    close(old);
     #[cfg(windows)]
-    state.1.feed(None);
+    state.2.feed(None);
     Ok(())
 }
 
 /// Stops the rig as the app quits.
 pub fn release(app: &AppHandle) {
-    if let Ok(mut running) = app.state::<Rig>().0.lock() {
-        *running = None;
-    }
+    let old = app.state::<Rig>().0.lock().ok().and_then(|mut running| running.take());
+    close(old);
 }
 
 /// Listens to the input for ten seconds with the output off.
