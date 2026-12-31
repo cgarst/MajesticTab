@@ -12,8 +12,6 @@
 //! macOS shares the output, and nothing there can move the webview's sound to another one, so the page only turns it
 //! down when it plays where the guitar does (audioBridge.js).
 //!
-//! TODO(rig, macOS): check that the sandboxed App Store build can open an interface.
-//!
 //! TODO(rig, iOS): set the audio session natively before starting (`playAndRecord`, measurement mode, buffer
 //! duration), since cpal never sets the category, and keep the webview's playback working in it. Handle interruptions
 //! and route changes, and reword the microphone usage string.
