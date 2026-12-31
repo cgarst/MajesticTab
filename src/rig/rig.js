@@ -9,6 +9,9 @@ import { getAudioLatencyMs, isSynthPlaying } from '../gpProcessor/gpPlayer.js';
 import { getTabStorageId } from '../utils/sessionOverrides.js';
 import { safeId } from '../looseStorage.js';
 import { describeTrack, mainPart, ranges } from './toneMap.js';
+import { toneChangesOf, withToneChanges } from './rigFile.js';
+import { adopt, exportRigBytes, findSongRig, readPick, readRigFile, removeSongRig, saveSongRig, scoreHash, songPath, tabKey, writePick } from './songRig.js';
+import { showToast } from '../utils/toast.js';
 import { addRig, chooseRig, readRigs, removeRig, renameRig } from './rigs.js';
 import { PEDALS, PRESET_KNOBS, TUNINGS } from './pedals.js';
 import { rigHtml, shown, turn, volumeText } from './rigView.js';
@@ -48,6 +51,12 @@ function load() {
 }
 
 let settings = load();
+// The rig the person chose for themselves; `settings.rig` is the one being heard, which a song can change
+settings.current ||= settings.rigs[settings.rig].id;
+// The open tab's own rig: { key, path, source: 'saved'|'pack', bundle, rig, sha, changes }, or null
+let song = null;
+let songKey = null;
+let songTimer = 0;
 let running = false;
 let view = 'presets'; // 'presets' | 'song' | 'sound'
 let openPedal = null; // 'pre.0': the pedal showing its knobs in the narrow chain
@@ -69,6 +78,151 @@ let followTimer = 0;
 let shownTone = '';
 let applyTimer = 0;
 let pollTimer = 0;
+
+/** Whether the song's own rig is the one being heard. */
+const songInForce = () => Boolean(song?.rig) && (song.source === 'saved' || readPick() === 'song');
+
+const rigIndex = (id) => settings.rigs.findIndex((r) => r.id === id);
+
+/** Puts the right rig in the engine's hands for the open tab. */
+function chooseForTab() {
+    const picked = rigIndex(readPick());
+    const own = rigIndex(settings.current);
+    chooseRig(settings, picked >= 0 ? picked : own >= 0 ? own : settings.rig);
+    if (songInForce()) settings.presets = song.rig.presets;
+    followed = null;
+    openPedal = null;
+}
+
+/** Another of the person's rigs was chosen: for this song when it had its own pick, else for good. */
+function remember() {
+    const { id } = settings.rigs[settings.rig];
+    if (rigIndex(readPick()) >= 0) writePick(id);
+    else settings.current = id;
+}
+
+/** Reads what the open tab has of its own, once per tab. */
+function refreshSong(force = false) {
+    const key = tabKey();
+    if (key === songKey && !force) return Promise.resolve();
+    songKey = key;
+    return loadSong(key).catch((error) => console.warn('[rig] the song\'s rig could not be read:', error));
+}
+
+async function loadSong(key) {
+    const before = settings.presets;
+    const found = await findSongRig();
+    const sha = found ? await scoreHash() : null;
+    if (key !== songKey) return;
+    let rig = null;
+    // Its captures are copied to this device only once the rig is wanted
+    if (found?.rigs.length && (found.source === 'saved' || readPick() === 'song')) {
+        rig = (await adopt({ ...found, rigs: found.rigs.slice(0, 1) }, () => defaults().presets)).rigs[0];
+    }
+    if (key !== songKey) return;
+    song = found && { key, path: songPath(), source: found.source, bundle: found, rig, sha, changes: found.tones.find((t) => t.scoreSha256 === sha)?.changes };
+    showExportRow();
+    chooseForTab();
+    if (song?.source === 'pack' && song.bundle.rigs.length && !readPick()) {
+        showToast('This song comes with a guitar rig', 'info', 8000, 'rig-song', { label: 'Show', onClick: openRigModal });
+    }
+    if (running && settings.presets !== before) apply();
+    render();
+}
+
+/** The Include guitar rig switch beside the song's exports. */
+function showExportRow() {
+    const row = $('rigExportRow');
+    if (!row) return;
+    row.style.display = song?.bundle.rigs.length ? '' : 'none';
+    $('rigExportInclude').checked = true;
+}
+
+/** The song's parts as one slot per bar: what was saved with it over the guess, and the corrections over both. */
+function toneMapNow(current) {
+    return song?.changes ? withToneChanges(current.map, song.changes) : current.map;
+}
+
+/** Writes what is being heard into the song's folder. */
+async function writeSong(path, rig, sha = song?.sha) {
+    const current = toneMap();
+    const others = (song?.bundle.tones || []).filter((t) => t.scoreSha256 !== sha);
+    const fixed = corrections();
+    const changes = current && sha ? toneChangesOf(toneMapNow(current).map((b, i) => fixed[i + 1] ?? b.slot)) : song?.changes;
+    await saveSongRig(path, rig, [...others, ...(changes && sha ? [{ scoreSha256: sha, changes }] : [])]);
+}
+
+/** Changes to the song's own rig go to its folder, once they settle. */
+function keepSong() {
+    if (!songInForce() || !song.path) return;
+    const { path, sha } = song;
+    const rig = { name: song.rig.name, presets: settings.presets };
+    clearTimeout(songTimer);
+    songTimer = setTimeout(() => {
+        writeSong(path, rig, sha).then(() => { if (song?.path === path) song.source = 'saved'; })
+            .catch((error) => { message = `The song's rig was not saved: ${error}`; render(); });
+    }, 600);
+}
+
+async function saveToSong() {
+    const path = songPath();
+    if (!path) return;
+    await writeSong(path, settings.rigs[rigIndex(settings.current)] || settings.rigs[settings.rig], await scoreHash());
+    writePick(null);
+    await refreshSong(true);
+}
+
+async function removeFromSong() {
+    clearTimeout(songTimer);
+    await removeSongRig(song.path);
+    writePick(null);
+    await refreshSong(true);
+}
+
+async function answerSong(answer) {
+    if (answer === 'add') {
+        const { rigs } = await adopt({ ...song.bundle, rigs: song.bundle.rigs.slice(0, 1) }, () => defaults().presets);
+        addRig(settings, rigs[0].name, rigs[0].presets);
+        writePick(settings.rigs[settings.rig].id);
+    } else writePick(answer);
+    await refreshSong(true);
+    changed();
+}
+
+async function exportRig(slot) {
+    const rig = songInForce() ? { name: song.rig.name, presets: settings.presets } : settings.rigs[settings.rig];
+    const name = slot === undefined ? rig.name : `${rig.name} - ${rig.presets[slot].name}`;
+    const bytes = await exportRigBytes(rig, slot);
+    const { exportFileOut } = await import('../exportPdf.js');
+    await exportFileOut(new Blob([bytes], { type: 'application/vnd.mrig+zip' }), `${name.replace(/[\\/:*?"<>|]/g, '_')}.mrig`);
+}
+
+/** Adds the rigs of a file. A file with one preset becomes a copy of the present rig with that preset in it. */
+async function importRig(file) {
+    const bundle = await readRigFile(new Uint8Array(await file.arrayBuffer()));
+    if (!bundle.rigs.length) throw new Error('the file holds no rig');
+    const present = settings.presets;
+    const { rigs, skipped } = await adopt(bundle, (spec) => (spec.tones.length === 1 ? present : defaults().presets));
+    for (const rig of rigs) addRig(settings, rig.name, rig.presets);
+    writePick(null);
+    settings.current = settings.rigs[settings.rig].id;
+    chooseForTab();
+    changed();
+    render();
+    showToast(skipped.length ? `Added to your rigs, without ${[...new Set(skipped)].join(', ')}` : `Added ${rigs.map((r) => r.name).join(', ')} to your rigs`, skipped.length ? 'warning' : 'success');
+}
+
+function pickRigFile() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.mrig';
+    input.addEventListener('change', () => {
+        if (input.files[0]) importRig(input.files[0]).catch((error) => { message = `Could not import: ${error.message || error}`; render(); });
+    });
+    input.click();
+}
+
+const failed = (what) => (error) => { message = `${what}: ${error.message || error}`; render(); };
 
 function save() {
     const { presets, ...stored } = settings; // they are in `rigs`
@@ -95,6 +249,7 @@ async function apply() {
 /** Saves, and gives a running rig the change once the knob has stopped moving. */
 function changed() {
     save();
+    keepSong();
     clearTimeout(applyTimer);
     if (running) applyTimer = setTimeout(apply, 200);
 }
@@ -136,6 +291,7 @@ function correct(next) {
         else localStorage.removeItem(key);
     } catch { /* storage can be blocked */ }
     followed = null;
+    keepSong();
 }
 
 /** The guitar the reader is showing. Vocal parts are often written on strings too, so a guitar sound goes first. */
@@ -187,7 +343,7 @@ function followTab() {
         bar = b;
     }
     if (!bar) return;
-    const slot = corrections()[bar.barIndex + 1] ?? current.map[bar.barIndex]?.slot;
+    const slot = corrections()[bar.barIndex + 1] ?? toneMapNow(current)[bar.barIndex]?.slot;
     if (slot === undefined || slot === followed) return;
     followed = slot;
     select(slot, false);
@@ -198,7 +354,7 @@ function songParts() {
     const current = toneMap();
     if (!current) return null;
     const fixed = corrections();
-    return { guitars: current.guitars, ranges: ranges(current.map, fixed), fixed: Object.keys(fixed).length > 0 };
+    return { guitars: current.guitars, ranges: ranges(toneMapNow(current), fixed), fixed: Object.keys(fixed).length > 0 };
 }
 
 /** The open strings of the tab's main guitar, lowest first: an electric rhythm part before any other. */
@@ -237,6 +393,7 @@ async function followTuning() {
 
 /** Keeps the tuning in step with the tab while the rig is on or on screen. */
 function sync() {
+    refreshSong();
     const open = $('rigModal') && $('rigModal').style.display !== 'none';
     $('rigToggleBtn')?.classList.toggle('rig-on', running);
     const label = $('rigStatusLabel');
@@ -279,9 +436,25 @@ function render() {
     body.innerHTML = rigHtml({
         view, running, message, menu, open: openPedal, settings, devices, calibrating, tuningNote, width,
         coarse: matchMedia('(pointer: coarse)').matches,
+        song: songState(),
         parts: view === 'song' && settings.auto ? songParts() : null, naming, deleting });
     body.scrollTop = scroll;
     if (focused) body.querySelector(`[data-f="${focused}"]`)?.focus({ preventScroll: true });
+}
+
+/** What the screen says about the open tab's rig. */
+function songState() {
+    const pick = readPick();
+    return {
+        open: Boolean(getTabStorageId(window.gpState?.currentFile)),
+        canSave: Boolean(songPath()),
+        inForce: songInForce() ? song.source : null,
+        name: song?.rig?.name,
+        offered: song?.source === 'pack' ? song.bundle.rigs[0]?.name : null,
+        ask: song?.source === 'pack' && song.bundle.rigs.length > 0 && !pick,
+        pick: rigIndex(pick) >= 0 ? pick : pick === 'song' ? 'song' : '',
+        mine: settings.rigs[rigIndex(settings.current)]?.name || settings.rigs[settings.rig].name
+    };
 }
 
 const presetNow = () => settings.presets[settings.active];
@@ -326,7 +499,13 @@ function onClick(e) {
     if (!b) return;
     const d = b.dataset;
     if (deleting && !('rigDelete' in d)) { deleting = false; render(); }
-    if ('power' in d) { if (running) stop(); else apply(); }
+    if ('power' in d) { if (running) stop(); else refreshSong().then(apply); }
+    else if (d.songRig === 'save') saveToSong().catch(failed('Not saved'));
+    else if (d.songRig === 'remove') removeFromSong().catch(failed('Not removed'));
+    else if (d.answer) answerSong(d.answer).catch(failed('The song\'s rig could not be used'));
+    else if ('rigImport' in d) pickRigFile();
+    else if ('rigExport' in d) exportRig().catch(failed('Not exported'));
+    else if ('presetExport' in d) exportRig(settings.active).catch(failed('Not exported'));
     else if (d.view) { view = d.view; menu = false; followed = null; render(); }
     else if (d.select !== undefined) select(Number(d.select));
     else if ('rigNew' in d) { addRig(settings, 'New rig', defaults().presets); rigChanged(true); }
@@ -358,7 +537,7 @@ function onClick(e) {
         for (let bar = from; bar <= to; bar++) next[bar] = slot;
         correct(next);
         render();
-    } else if ('resetMap' in d) { correct({}); render(); }
+    } else if ('resetMap' in d) { if (song) song.changes = null; correct({}); render(); }
     else if ('pick' in d) {
         const p = presetNow();
         invoke('rig_pick_capture').then((name) => {
@@ -474,7 +653,7 @@ function startNaming() {
 }
 
 function finishNaming(keep) {
-    if (keep) { renameRig(settings, naming); save(); }
+    if (keep) { renameRig(settings, naming); save(); chooseForTab(); }
     naming = null;
     render();
     $('rigModalBody').querySelector('[data-f="rig"]')?.focus({ preventScroll: true });
@@ -482,6 +661,8 @@ function finishNaming(keep) {
 
 /** Another rig is chosen: the running one takes its presets. */
 function rigChanged(nameIt) {
+    remember();
+    chooseForTab();
     naming = null;
     deleting = false;
     openPedal = null;
@@ -497,6 +678,11 @@ function onChange(e) {
     const d = el.dataset;
     if (d.knob || 'rigName' in d) return;
     if ('rig' in d) { chooseRig(settings, Number(el.value)); rigChanged(false); return; }
+    if ('songPick' in d) {
+        writePick(el.value);
+        refreshSong(true).then(changed);
+        return;
+    }
     if ('match' in d) { settings.match = el.checked; tuningNote = ''; }
     else if ('auto' in d) settings.auto = el.checked;
     else if ('guitar' in d) settings.guitar = el.value;
@@ -558,6 +744,8 @@ export async function initRig() {
     row.style.display = '';
     for (const id of ['rigControlsRow', 'rigPresetControlsRow']) $(id)?.style.removeProperty('display');
     $('rigToggleBtn').addEventListener('click', openRigModal);
+    // The tab's library song may be named a moment after its file
+    window.addEventListener('majestictab:file-loaded', () => { sync(); setTimeout(sync, 800); });
     $('rigModalCloseBtn').addEventListener('click', closeRigModal);
     const modal = $('rigModal');
     modal.addEventListener('click', (e) => { if (e.target === modal && !modal.classList.contains('tool-embedded')) closeRigModal(); });

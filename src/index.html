@@ -482,6 +482,13 @@
           <button class="btn" id="exportMpakBtn" type="button" title="Export as a Music Pack (.mpak) retaining all score versions, associated media, and map data" aria-label="Export as a Music Pack (.mpak) retaining all score versions, associated media, and map data">MPAK</button>
         </div>
       </div>
+      <div id="rigExportRow" style="display: none;">
+        <label class="d-flex justify-content-between align-items-center gap-2" for="rigExportInclude">
+          <span>Include guitar rig</span>
+          <span class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" role="switch" id="rigExportInclude" checked></span>
+        </label>
+        <p class="small text-muted mb-0">Amp captures are often shared on terms that don't allow passing them on. Check yours before you share the file.</p>
+      </div>
       <p class="small text-muted mb-0 text-center" id="songSourceLine" style="display: none;"></p>
       <div id="exportProgressContainer" style="display:none; margin-top:2px; margin-bottom:2px;">
         <div class="progress settings-progress" style="height: 6px;">

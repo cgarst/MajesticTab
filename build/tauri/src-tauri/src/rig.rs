@@ -275,6 +275,25 @@ pub fn rig_fit(guitar: Vec<u8>, tab: Vec<u8>) -> Fit {
 }
 
 /// A free name in `dir` for this capture: its own, or numbered when another file has it.
+/// A kept capture's bytes, for a rig file, a pack or a song's folder.
+#[tauri::command]
+pub async fn rig_capture_read(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
+    let file = Path::new(&name).file_name().ok_or("bad capture name")?;
+    let data = std::fs::read(captures(&app)?.join(file)).map_err(|_| format!("The capture {name} is missing"))?;
+    Ok(tauri::ipc::Response::new(data))
+}
+
+/// Keeps a capture that came in a rig file or a song. Returns the name it has here.
+#[tauri::command]
+pub async fn rig_capture_write(app: AppHandle, name: String, data: Vec<u8>) -> Result<String, String> {
+    let file = Path::new(&name).file_name().and_then(|n| n.to_str()).filter(|n| n.ends_with(".nam")).ok_or("bad capture name")?;
+    let dir = captures(&app)?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let name = place(&dir, file, &data);
+    std::fs::write(dir.join(&name), data).map_err(|e| e.to_string())?;
+    Ok(name)
+}
+
 fn place(dir: &Path, name: &str, data: &[u8]) -> String {
     let stem = name.strip_suffix(".nam").unwrap_or(name);
     let mut candidate = format!("{stem}.nam");

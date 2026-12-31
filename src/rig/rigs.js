@@ -3,6 +3,8 @@
 // rest of the rig reads and edits it there. Pure: no DOM, no storage.
 
 const copy = (value) => JSON.parse(JSON.stringify(value));
+/** Songs remember the rig picked for them by this. */
+const newId = () => `r${Math.random().toString(36).slice(2, 10)}`;
 
 /** A name no rig has yet: `base`, or `base 2`, `base 3` and so on. */
 export function freeName(rigs, base) {
@@ -22,13 +24,14 @@ export function readRigs(saved, defaults) {
     const { presets: single, ...kept } = saved || {};
     const settings = { ...base, ...kept };
     if (!settings.rigs?.length) settings.rigs = [{ name: 'My rig', presets: single?.length ? single : presets }];
+    for (const rig of settings.rigs) rig.id ||= newId();
     chooseRig(settings, settings.rig);
     return settings;
 }
 
 /** Adds a rig with these presets and chooses it. */
 export function addRig(settings, base, presets) {
-    settings.rigs.push({ name: freeName(settings.rigs, base), presets: copy(presets) });
+    settings.rigs.push({ id: newId(), name: freeName(settings.rigs, base), presets: copy(presets) });
     chooseRig(settings, settings.rigs.length - 1);
 }
 

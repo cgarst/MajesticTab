@@ -7,6 +7,7 @@
 // cache in a second own database (`majestictab_library_cache`): one row per file (path, size, version, modifiedTime) plus the feed
 // token, the per-song fingerprints and the hashes of loose scores. The cache is only a cache: it is never synced, and losing it costs
 // one full listing. The tree is read only except `writeMapping` and `setSelected` (wiring step 3: a path song's mappings and chosen recordings, to this library's own store only).
+import { readSongRig, SONG_RIG_FILE } from './rig/rigFile.js';
 import { readBookJson, updateBookJson, putBookIndex, unindexedPdfs } from './storage/bookJson.js';
 import { sha256 } from './mpak/core/index.js';
 import { startBackgroundTask } from './utils/backgroundTask.js';
@@ -932,9 +933,22 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         },
         // ---- export (wiring step 6, storage/folderExport.js); null where this device keeps no library or for an unknown song. Nothing is written to the library. ----
         /** "Export as .mpak" for one path song: { blob, filename, manifest, warnings, counts } (a spec-valid single pack built from the merged view). Throws when the song has no readable score. */
-        async exportMpak(path) {
+        async exportMpak(path, options) {
             const view = on() && store ? views.get(path) : null;
-            return view ? exportSongAsMpak(store, await viewWithSyncs(store, view)) : null;
+            return view ? exportSongAsMpak(store, await viewWithSyncs(store, view), options) : null;
+        },
+        // ---- the song's guitar rig (rig/rigFile.js); null where this device keeps no library or for an unknown song
+        async songRig(path) {
+            const view = on() && store ? views.get(path) : null;
+            return view ? readSongRig(store, view) : null;
+        },
+        /** Writes the song's own rig file, or removes it with null bytes. */
+        async writeSongRig(path, bytes) {
+            if (!on() || !store || !views.has(path)) return null;
+            const file = `${path}/${SONG_RIG_FILE}`;
+            if (bytes) await store.write(file, bytes);
+            else await store.delete(file);
+            return { ok: true };
         },
         /** Bulk export of songs (all, or the `views` given) as packs, each handed to `sink({ name, filename, blob, path })` as it is made (see exportTreeAsMpaks). */
         async exportAll({ sink, onProgress, views: chosen } = {}) {

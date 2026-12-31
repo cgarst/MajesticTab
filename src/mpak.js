@@ -820,6 +820,9 @@ export async function buildMpak(file, options = {}) {
     }
     if (Object.keys(entries).length) manifest.entries = entries;
 
+    // The guitar rig and tone changes the pack this tab came from carries (SPEC section 15), or the caller's
+    if (options.rig) (await import('./rig/rigFile.js')).addToPack(manifest, files, options.rig);
+
     const { parts } = await coreBuildMpak(manifest, files);
     const clean = (s) => String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim();
     const artist = clean(normSong.artist);

@@ -675,6 +675,10 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         rig::rig_fit,
         #[cfg(target_os = "linux")]
         rig::rig_pick_capture,
+        #[cfg(target_os = "linux")]
+        rig::rig_capture_read,
+        #[cfg(target_os = "linux")]
+        rig::rig_capture_write,
         #[cfg(target_os = "ios")]
         library_task_ios::library_task_begin,
         #[cfg(target_os = "ios")]

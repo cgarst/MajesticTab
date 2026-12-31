@@ -337,10 +337,18 @@ export async function exportSourceTabFile() {
 }
 
 /** The pack of the open song when it is a folder-library song (its id is a path), else null: the caller's own code then runs unchanged. */
-async function folderSongPack() {
+async function folderSongPack(rig) {
   const { activePathId, getFolderLibrary } = await import('./folderLibraryPath.js');
   const id = activePathId();
-  return id ? getFolderLibrary().exportMpak(id) : null;
+  return id ? getFolderLibrary().exportMpak(id, { rig }) : null;
+}
+
+/** A tab that is not a library song, as a pack: the rig of the pack it was opened from goes out again. */
+async function openPackExport(file, withRig) {
+  const { buildMpak, getOpenedMpak } = await import('./mpak.js');
+  const opened = withRig ? getOpenedMpak(file)?.opened : null;
+  const rig = opened ? await (await import('./rig/rigFile.js')).bundleOfPack(opened) : null;
+  return buildMpak(file, { rig });
 }
 
 const MPAK_TOAST = 'mpak-export';
@@ -357,8 +365,10 @@ export async function exportMpakFile() {
   buildingMpak = true;
   try {
     await showBusyToast('Building the song file…', MPAK_TOAST);   // said at once: a server library may have files to download first
-    const folderPack = await folderSongPack();   // a folder-library song (path id): the pack is built from its merged view; null otherwise
-    const { blob, filename } = folderPack || await (await import('./mpak.js')).buildMpak(currentFile);
+    // The Include guitar rig switch, shown when the song has one
+    const withRig = document.getElementById('rigExportInclude')?.checked !== false;
+    const folderPack = await folderSongPack(withRig);   // a folder-library song (path id): the pack is built from its merged view; null otherwise
+    const { blob, filename } = folderPack || await openPackExport(currentFile, withRig);
     dismissToast(MPAK_TOAST);   // before the save dialog
     const saved = await exportFileOut(blob, filename);
     const warned = folderPack && exportWarningLine(folderPack.warnings);
@@ -375,7 +385,7 @@ export async function exportMpakFile() {
 }
 
 // Saves a file for the player: the phone apps' save screen, the native save dialog, or a download
-async function exportFileOut(currentFile, filename) {
+export async function exportFileOut(currentFile, filename) {
   if (hasAndroidSave() || isIOSDevice()) return saveOrDownloadBlob(currentFile, filename);
 
   const savedPath = await saveWithNativeDialog(currentFile, filename);

@@ -17,6 +17,7 @@ import {
 import { placeBarTimeSync } from './barTimeSyncs.js';
 import { extractPlayedBarsFromFile } from '../urlImport/attachSync.js';
 import { cleanProvenance } from '../provenance.js';
+import { readSongRig, addToPack } from '../rig/rigFile.js';
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -50,7 +51,7 @@ export function specSyncFile(data, { recording, score }) {
  * Resolves { blob, filename, manifest, warnings: [{ code, ... }], counts: { scores, recordings, sync, audioFiles } }. Throws Error('nothing to export: ...') when no score could be read
  * (a pack needs at least one score).
  */
-export async function exportSongAsMpak(store, view, { now = Date.now(), generator = { name: 'MajesticTab' }, readPlayedBars = extractPlayedBarsFromFile } = {}) {
+export async function exportSongAsMpak(store, view, { now = Date.now(), generator = { name: 'MajesticTab' }, readPlayedBars = extractPlayedBarsFromFile, rig = true } = {}) {
     if (!view || view.kind === 'book') throw new Error('nothing to export: a book is not a song');
     const warnings = [];
     const warn = (code, extra = {}) => warnings.push({ code, ...extra });
@@ -299,6 +300,13 @@ export async function exportSongAsMpak(store, view, { now = Date.now(), generato
         song, scores: manifestScores, ...(keepRecordings.length ? { recordings: keepRecordings } : {}),
         ...(wanted.size ? { entries: Object.fromEntries([...wanted].map((p) => [p, syncEntries[p]])) } : {}),
     };
+    // The song's guitar rig and tone changes (SPEC section 15)
+    if (rig) {
+        try {
+            const bundle = await readSongRig(store, view);
+            if (bundle) addToPack(manifest, files, bundle);
+        } catch (err) { console.warn('[rig] could not be read for the export:', err); warn('rig-unreadable'); }
+    }
     const errs = validateManifest(manifest);
     if (errs.length) throw new Error(`the pack would not be valid: ${errs[0]}`);
 

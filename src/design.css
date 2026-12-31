@@ -6771,6 +6771,11 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 /* Lit while the rig is on, like the switch on an amp */
 .rig-modal-body .rig-power-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; font-size: 20px; }
 .rig-note { margin: 4px 0 8px; font-size: 14px; color: var(--ink2); overflow-wrap: anywhere; }
+.rig-picker .rig-note { flex: 1 1 220px; margin: 0; }
+.rig-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
+.rig-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.rig-offer .rig-note { flex: 1 1 220px; margin: 0; }
+.rig-modal-body :is(.rig-actions, .rig-offer) .btn { min-height: 44px; }
 .rig-error { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); border-radius: var(--r-control); padding: 8px 12px; }
 
 /* Presets: three cards with the chain in miniature */
@@ -6784,8 +6789,8 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 .rig-chain i { width: 10px; flex: none; border-radius: 2px; background: var(--pedal); }
 .rig-chain i.is-off { opacity: .35; }
 .rig-chain .rig-chain-amp { width: 22px; background: var(--ink2); }
-.rig-head { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
-.rig-head h3 { flex: 1; margin: 0; font: 700 24px/1.1 var(--font-display); color: var(--ink); }
+.rig-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
+.rig-head h3 { flex: 1 1 240px; margin: 0; font: 700 24px/1.1 var(--font-display); color: var(--ink); }
 
 /* The Add pedal menu */
 .rig-menu-wrap { position: relative; }
