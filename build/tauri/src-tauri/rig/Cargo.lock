@@ -811,9 +811,11 @@ dependencies = [
  "cpal",
  "infinitedsp-core",
  "nam-rs",
+ "pipewire",
  "ringbuf",
  "serde",
  "serde_json",
+ "windows",
 ]
 
 [[package]]

@@ -24,7 +24,7 @@ mod bulk_fill;
 mod downloads;
 pub(crate) use web_core::provider_api;
 mod provider_commands;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod rig;
 mod library_task;
 #[cfg(target_os = "android")]
@@ -648,34 +648,32 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         debug_restore::debug_restore_data
     ]);
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     let builder = builder.manage(rig::Rig::default());
 
     #[cfg(not(target_os = "macos"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         rig::rig_devices,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         rig::rig_apply,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         rig::rig_select,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         rig::rig_transpose,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         rig::rig_backing,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         rig::rig_status,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         rig::rig_stop,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         rig::rig_measure,
-        #[cfg(target_os = "linux")]
-        
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         rig::rig_pick_capture,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         rig::rig_capture_read,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         rig::rig_capture_write,
         #[cfg(target_os = "ios")]
         library_task_ios::library_task_begin,
@@ -817,7 +815,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
 
     app.run(|_app_handle, _event| {
         // The rig moved the app's sound to its output; give it back, or the sound server remembers the move
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         if matches!(_event, tauri::RunEvent::Exit) {
             rig::release(_app_handle);
         }

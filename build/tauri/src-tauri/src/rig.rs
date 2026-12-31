@@ -1,13 +1,12 @@
-//! The guitar rig (rig/): live guitar through amp captures and pedals, on Linux only so far. The page holds the
+//! The guitar rig (rig/): live guitar through amp captures and pedals, on Linux and Windows. The page holds the
 //! settings (src/rig/rig.js) and sends them whole; captures are copied into the app's data folder and named by file.
 //!
-//! The other platforms. Each also needs this module and its commands compiled in (the `target_os = "linux"` gates in
-//! lib.rs and Cargo.toml), its own way to do what rig/src/route.rs does with the app's other sound (move it to the
-//! chosen output, turn it down), or those two settings hidden, and a test by ear on real hardware.
+//! The other platforms. Each also needs this module and its commands compiled in (the `target_os` gates in lib.rs and
+//! Cargo.toml), its own way to do what rig/src/route.rs does with the app's other sound (move it to the chosen output,
+//! turn it down), or those two settings hidden, and a test by ear on real hardware.
 //!
-//! TODO(rig, Windows): cpal only opens WASAPI in shared mode, too slow to play through. Add ASIO (cpal's `asio`
-//! feature: the ASIO SDK and clang at build time; check the SDK's licence against ours and the Store's first), or our
-//! own low-latency WASAPI path for interfaces without an ASIO driver.
+//! TODO(rig, Windows): the rig has its output to itself (exclusive mode, rig/src/live/wasapi.rs), so the app's other
+//! sound has to go to another device. To play it on the same one, the page would send its sound here to be mixed in.
 //!
 //! TODO(rig, macOS): CoreAudio through cpal should need little. Reword the microphone usage string, which names only
 //! the tuner, and check the sandboxed App Store build can open an interface.
@@ -26,6 +25,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rig::calibration::{Measured, measure};
+#[cfg(target_os = "linux")]
 use rig::route::Route;
 use rig::{Calibration, Engine, Preset, live};
 use serde::{Deserialize, Serialize};
@@ -61,6 +61,7 @@ struct Running {
     live: live::Live,
     device: Device,
     /// What holds the app's other sound, and the sink it was started with.
+    #[cfg(target_os = "linux")]
     route: Option<(Option<String>, Route)>,
     /// Whether that sound shares the rig's output, and its gain.
     together: bool,
@@ -68,9 +69,11 @@ struct Running {
 }
 
 /// The name the webview's sound streams carry.
+#[cfg(target_os = "linux")]
 const APP: &str = "MajesticTab";
 
 /// The sink for the app's other sound, or None to leave it on the system default.
+#[cfg(target_os = "linux")]
 fn sink(background: &str, rig_output: &str) -> Option<String> {
     let chosen = if background.is_empty() { rig_output } else { background };
     chosen.strip_prefix("pipewire:").map(str::to_owned)
@@ -81,7 +84,12 @@ fn gain(db: f32) -> f32 {
 }
 
 impl Running {
+    /// Windows gives the rig its output alone, so there is no other sound to move or turn down.
+    #[cfg(not(target_os = "linux"))]
+    fn route(&mut self, _background: &str, _backing_db: f32) {}
+
     /// The app's other sound is only turned down when it shares an output with the guitar.
+    #[cfg(target_os = "linux")]
     fn route(&mut self, background: &str, backing_db: f32) {
         let sink = sink(background, &self.device.output);
         self.together = background.is_empty() || sink.as_deref() == self.device.output.strip_prefix("pipewire:");
@@ -110,6 +118,9 @@ pub struct Rig(Mutex<Option<Running>>);
 pub struct Devices {
     inputs: Vec<live::Device>,
     outputs: Vec<live::Device>,
+    buffers: &'static [u32],
+    /// The rig has its output to itself.
+    exclusive: bool,
 }
 
 #[derive(Serialize)]
@@ -134,7 +145,7 @@ fn captures(app: &AppHandle) -> Result<PathBuf, String> {
 #[tauri::command]
 pub async fn rig_devices() -> Result<Devices, String> {
     let (inputs, outputs) = live::devices()?;
-    Ok(Devices { inputs, outputs })
+    Ok(Devices { inputs, outputs, buffers: live::BUFFERS, exclusive: live::EXCLUSIVE })
 }
 
 /// Starts the rig, or gives the running one these presets.
@@ -175,7 +186,14 @@ pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) ->
             };
             let live = live::start(engine, &options)?;
             live.control.transpose.store(config.transpose, Relaxed);
-            *running = Some(Running { live, device: config.device, route: None, together: false, level: 1.0 });
+            *running = Some(Running {
+                live,
+                device: config.device,
+                #[cfg(target_os = "linux")]
+                route: None,
+                together: false,
+                level: 1.0,
+            });
         }
     }
     if let Some(r) = running.as_mut() {
@@ -207,6 +225,7 @@ pub fn rig_backing(state: State<'_, Rig>, db: f32) {
     let Ok(mut running) = state.0.lock() else { return };
     let Some(r) = running.as_mut().filter(|r| r.together) else { return };
     r.level = gain(db);
+    #[cfg(target_os = "linux")]
     if let Some((_, route)) = &r.route {
         route.set_level(r.level);
     }

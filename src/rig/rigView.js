@@ -195,13 +195,18 @@ function songView({ settings, parts, width, song }) {
 
 function soundView({ settings, devices, running, calibrating }) {
     const d = settings.device;
+    const buffers = devices.buffers || [64, 128, 256];
+    // A size from another system shows as the next one up, which is what the driver gives
+    const shown = buffers.find((n) => n >= d.buffer) || buffers.at(-1);
     const field = (label, control) => `<label class="rig-field"><span>${label}</span>${control}</label>`;
     const select = (key, options) => `<select class="form-select" data-device="${key}" data-f="device.${key}">${options}</select>`;
     return `<div class="rig-list rig-sound">
       ${field('Input', select('input', `<option value="">Choose your guitar's input</option>${devices.inputs.map((x) => option(x.id, x.name, d.input)).join('')}`))}
       ${field('Output', select('output', `<option value="">System default</option>${devices.outputs.map((x) => option(x.id, x.name, d.output)).join('')}`))}
-      ${field('Background audio output', `<select class="form-select" data-background data-f="background">${[['', 'Same as NAM Rig'], ['default', 'System default'], ...devices.outputs.map((x) => [x.id, x.name])].map(([id, label]) => option(id, label, settings.background)).join('')}</select>`)}
-      ${field('Buffer', select('buffer', [64, 128, 256].map((n) => option(n, `${n} samples`, d.buffer)).join('')))}
+      ${devices.exclusive
+        ? '<p class="rig-note">NAM Rig takes over its output, so set Windows to another device to hear the song.</p>'
+        : field('Background audio output', `<select class="form-select" data-background data-f="background">${[['', 'Same as NAM Rig'], ['default', 'System default'], ...devices.outputs.map((x) => [x.id, x.name])].map(([id, label]) => option(id, label, settings.background)).join('')}</select>`)}
+      ${field('Buffer', select('buffer', buffers.map((n) => option(n, `${n} samples`, shown)).join('')))}
       <div class="rig-field"><span aria-hidden="true">Input gain (dB)</span>
         <div class="rig-stepper">
           <button type="button" class="btn btn-theme-outline" data-gain-step="-1" data-f="gainless" aria-label="Lower input gain"><i class="bi-dash-lg" aria-hidden="true"></i></button>
@@ -221,11 +226,11 @@ const level = (key, label, db, min, max) => `<label class="rig-volume">${label}<
 const together = ({ background: to, device }) => !to || to === device.output || (to === 'default' && !device.output);
 
 /** What the app plays while the rig is on, and how loud, with one way back to the defaults for both. */
-function whileOnHtml({ settings, soloName, partsDefault }) {
+function whileOnHtml({ settings, devices, soloName, partsDefault }) {
     const parts = [['full', 'Full band'], ['backing', 'Backing'], ['solo', soloName]];
     return `<div class="rig-while">
       <label>While on, play <select class="form-select" data-part-on data-f="parton">${parts.map(([id, label]) => option(id, label, settings.part)).join('')}</select></label>
-      ${together(settings) ? level('backing', 'Volume', settings.backingDb, -30, 0) : ''}
+      ${!devices.exclusive && together(settings) ? level('backing', 'Volume', settings.backingDb, -30, 0) : ''}
       <button type="button" class="btn btn-theme-outline rig-while-reset" data-part-reset data-f="partreset" aria-label="Reset to default" title="Reset to default" ${partsDefault ? 'disabled' : ''}><i class="bi-arrow-counterclockwise" aria-hidden="true"></i></button>
     </div>`;
 }
