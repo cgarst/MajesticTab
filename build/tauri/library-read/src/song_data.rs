@@ -29,8 +29,12 @@ pub(crate) struct Library<'a> {
 }
 
 impl<'a> Library<'a> {
-    pub fn new(source: &'a dyn Source) -> Result<Self, String> {
-        let entries = source.list()?;
+    /// What `views` can name: the whole library, or for one song only its folder and the books it is a slice of.
+    pub fn for_views(source: &'a dyn Source, views: &[Value]) -> Result<Self, String> {
+        let entries = match views {
+            [view] => source.list_under(&folders_of(view))?,
+            _ => source.list()?,
+        };
         let sizes = entries.iter().map(|e| (e.path.clone(), e.size)).collect();
         Ok(Library { source, entries, sizes })
     }
@@ -67,6 +71,14 @@ impl<'a> Library<'a> {
     pub fn zip_source(&self, path: &str) -> Result<FileSource, String> {
         self.open_seekable(path).and_then(FileSource::new).map_err(|e| format!("{path}: {e}"))
     }
+}
+
+fn folders_of(view: &Value) -> Vec<String> {
+    let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let books = view.get("scores").and_then(Value::as_array).into_iter().flatten()
+        .flat_map(|s| s.get("sources").and_then(Value::as_array).into_iter().flatten())
+        .filter_map(|src| text(src, "book"));
+    text(view, "path").into_iter().chain(books).collect()
 }
 
 // ---- provenance

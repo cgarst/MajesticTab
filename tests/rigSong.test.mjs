@@ -1,7 +1,8 @@
 // A song's rig in the real folder library: it is not an unmapped file, it goes into the song's pack, and it can be left out.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTestFolderLibrary } from './storage/nativeReadHarness.mjs';
+import { createTestFolderLibrary, inExportApp } from './storage/nativeReadHarness.mjs';
+import { openMpak, bytesSource } from '../src/mpak/core/index.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { writeRigFile, bundleOfRig } from '../src/rig/rigFile.js';
@@ -25,9 +26,9 @@ test('a saved rig is read back, exported with the song, and removed', async () =
     assert.equal((await lib.songRig(SONG)).rigs[0].name, 'Live');
     assert.deepEqual(lib.getSong(SONG).unmapped.other, []);
 
-    const { manifest } = await lib.exportMpak(SONG);
-    assert.equal(manifest.rigs[0].tones[0].amp.path, 'rig/a.nam');
-    assert.equal((await lib.exportMpak(SONG, { rig: false })).manifest.rigs, undefined);
+    const exported = (options) => inExportApp(async () => (await openMpak(bytesSource(new Uint8Array(await (await lib.exportMpak(SONG, options)).blob.arrayBuffer())))).manifest);
+    assert.equal((await exported()).rigs[0].tones[0].amp.path, 'rig/a.nam');
+    assert.equal((await exported({ rig: false })).rigs, undefined);
 
     await lib.writeSongRig(SONG, null);
     assert.equal(await lib.songRig(SONG), null);

@@ -1,7 +1,7 @@
 // storage/packSyncs.js
 // A pack's sync points live in the pack. song.json's `index.packSummaries` lets a device list a song without opening its
 // packs, so it holds only a stub of each sync map: { stub: 1, anchorType, count, hash }. The points are read back from the
-// pack when the song is opened or exported. `hash` is of the map's content, so the merge still tells two maps apart.
+// pack when the song is opened; an export reads them itself (library-read). `hash` is of the map's content, so the merge still tells two maps apart.
 import { bytesSource, openMpak } from '../mpak/core/index.js';
 import { stableStringify } from './songJson.js';
 import { storeSource } from './packStore.js';
@@ -88,7 +88,7 @@ const stubsOf = (view) => (view?.recordings || []).flatMap((r) => (r.syncs || []
 
 /**
  * Reads the points behind the view's stubs from its packs into `known` (hash -> sync data).
- * A pack that cannot be read leaves its stubs, which the player and the export treat as no map.
+ * A pack that cannot be read leaves its stubs, which the player treats as no map.
  */
 export async function readViewSyncs(store, view, known) {
     const wanted = stubsOf(view).filter((s) => !known.has(s.data.hash));
@@ -113,12 +113,4 @@ export function applySyncs(view, known) {
         if (data) s.data = data;
     }
     return view;
-}
-
-/** A copy of the view with its points read, for an export: nothing is kept, so a whole library does not stay in memory. */
-export async function viewWithSyncs(store, view) {
-    if (!stubsOf(view).length) return view;
-    const known = new Map();
-    await readViewSyncs(store, view, known);
-    return applySyncs({ ...view, recordings: view.recordings.map((r) => ({ ...r, syncs: (r.syncs || []).map((s) => ({ ...s })) })) }, known);
 }

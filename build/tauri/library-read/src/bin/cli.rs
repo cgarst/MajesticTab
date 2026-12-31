@@ -2,7 +2,8 @@
 //! tests/libraryReadParity.test.mjs, which runs the same folder through the JavaScript reconcile and compares.
 //!
 //! `library-read-cli export <root> --views <file.json> --out <dir> [--played <file.json>] [--now <ms>]` and
-//! `bar-scores <root> --views <file.json>` run the bulk export, for tests/nativeExport.test.mjs.
+//! `bar-scores <root> --views <file.json>` run the bulk export, and `export-song` (the same flags, the first view, `--no-rig`) the
+//! one-song export, for tests/nativeExport.test.mjs.
 
 use library_read::hash::sha256_hex;
 use library_read::path_source::{MirrorSource, PathSource};
@@ -12,8 +13,8 @@ use library_read::source::Source;
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let command = args.get(1).map(String::as_str);
-    if !matches!(command, Some("reconcile" | "list" | "gather" | "read" | "export" | "bar-scores")) || args.len() < 3 {
-        eprintln!("usage: library-read-cli reconcile|list|gather|read|export|bar-scores <root> [--state <file.json>] [--stubs]");
+    if !matches!(command, Some("reconcile" | "list" | "gather" | "read" | "export" | "export-song" | "bar-scores")) || args.len() < 3 {
+        eprintln!("usage: library-read-cli reconcile|list|gather|read|export|export-song|bar-scores <root> [--state <file.json>] [--stubs]");
         std::process::exit(2);
     }
     let root = &args[2];
@@ -36,7 +37,7 @@ fn main() {
         Box::new(PathSource::new(root, stubs))
     };
     // before the listing below: the export has to list the source itself, as it does in the app
-    if matches!(command, Some("export" | "bar-scores")) {
+    if matches!(command, Some("export" | "export-song" | "bar-scores")) {
         export_command(command.unwrap(), source.as_ref(), &args);
         return;
     }
@@ -128,6 +129,12 @@ fn export_command(command: &str, source: &(dyn Source + Sync), args: &[String]) 
     let played = value("--played").map(|f| serde_json::from_value(json(f)).expect("played bars")).unwrap_or_default();
     let now = value("--now").map(|n| n.parse().expect("--now"));
     let out_dir = std::path::PathBuf::from(value("--out").expect("--out"));
+    if command == "export-song" {
+        let rig = !args.iter().any(|a| a == "--no-rig");
+        let made = library_read::export::export_song(source, &views[0], &played, &out_dir, now, rig).unwrap_or_else(|e| fail(e));
+        println!("{}", serde_json::to_string(&made).unwrap());
+        return;
+    }
     let mut sink = library_read::task::NoTask::default();
     let summary = library_read::export::export_packs(source, &views, &played, &out_dir, now, &mut sink, &Default::default(), |_, _, _| {}).unwrap_or_else(|e| fail(e));
     println!("{}", serde_json::to_string(&summary).unwrap());

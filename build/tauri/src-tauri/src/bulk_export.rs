@@ -1,10 +1,10 @@
-//! Native bulk export: writes one `.mpak` per song on a background thread under the platform's background task
+//! Native export (library-read's export.rs): one song's pack, or one `.mpak` per song on a background thread under the platform's background task
 //! (`library_task.rs`), so mobile backgrounding never stalls the export. The packs go into the folder the player chose,
 //! or into `app_cache_dir` for the page to hand to the share sheet.
 
 use crate::library_read::{source_of, Place};
 use base64::Engine as _;
-use library_read::export::{bar_time_scores, export_packs};
+use library_read::export::{bar_time_scores, export_packs, export_song, SongPack};
 use library_read::song_data::PlayedBars;
 use serde_json::{json, Value};
 use std::fs;
@@ -41,6 +41,18 @@ pub async fn bulk_export_bar_scores(app: AppHandle, place: Place, views: Vec<Val
         let source = source_of(&app, place)?;
         let scores = bar_time_scores(source.as_ref(), &views)?;
         Ok(scores.into_iter().map(|s| json!({ "sha256": s.sha256, "data": base64::engine::general_purpose::STANDARD.encode(s.data) })).collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// "Export as .mpak": one song's pack, written into `dir` (a folder of the app's cache that the page reads it from and removes).
+#[tauri::command]
+pub async fn export_song_pack(app: AppHandle, place: Place, view: Value, played_bars: Option<PlayedBars>, rig: bool, dir: String, now_ms: Option<u64>) -> Result<SongPack, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let source = source_of(&app, place)?;
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        export_song(source.as_ref(), &view, &played_bars.unwrap_or_default(), &PathBuf::from(dir), now_ms, rig)
     })
     .await
     .map_err(|e| e.to_string())?

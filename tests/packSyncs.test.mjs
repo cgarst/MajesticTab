@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from './helpers/memoryStore.js';
 import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
-import { slimSummary, readPackSummary, packSummaryOfBytes, readViewSyncs, applySyncs, viewWithSyncs, syncKey, isSyncStub } from '../src/storage/packSyncs.js';
+import { slimSummary, readPackSummary, packSummaryOfBytes, readViewSyncs, applySyncs, syncKey, isSyncStub } from '../src/storage/packSyncs.js';
 import { putSongIndex, mergeSongJson, newSongJson, serializeSongJson } from '../src/storage/songJson.js';
 import { checkSyncData, buildSongView } from '../src/storage/songFolderMerge.js';
 
@@ -54,10 +54,6 @@ test('a view built from stubs gets its points back from the pack', async () => {
     const entry = view.recordings[0].syncs[0];
     assert.equal(entry.points, 2);
     assert.ok(isSyncStub(entry.data));
-
-    const copy = await viewWithSyncs(store, view);
-    assert.equal(copy.recordings[0].syncs[0].data.points[1].timeMs, 1000);
-    assert.ok(isSyncStub(view.recordings[0].syncs[0].data), 'the export copy does not change the view');
 
     const known = new Map();
     await readViewSyncs(store, view, known);

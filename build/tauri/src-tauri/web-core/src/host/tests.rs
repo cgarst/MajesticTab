@@ -67,8 +67,9 @@ fn ask(served: &Served, method: &str, path: &str, headers: &[(&str, &str)], body
     }
     request += "\r\n";
     stream.write_all((request + body).as_bytes()).unwrap();
-    let mut answer = String::new();
-    stream.read_to_string(&mut answer).unwrap();
+    let mut bytes = Vec::new();
+    stream.read_to_end(&mut bytes).unwrap();
+    let answer = String::from_utf8_lossy(&bytes).into_owned();
     let (head, body) = answer.split_once("\r\n\r\n").unwrap();
     (head.split(' ').nth(1).unwrap().parse().unwrap(), head.to_string(), body.to_string())
 }
@@ -242,4 +243,24 @@ fn a_changed_password_ends_every_session() {
     assert_eq!(devices(&file).len(), 1, "the same password keeps the sessions");
     drop(serve_in(root.clone(), state.clone(), Some("two"), false));
     assert_eq!(devices(&file).len(), 0);
+}
+
+#[test]
+fn a_browser_gets_a_songs_pack_and_nothing_outside_the_library() {
+    let served = serve(None, false);
+    served.running.require_code(false);
+    fs::create_dir_all(served.root.join("A/B/T")).unwrap();
+    fs::write(served.root.join("A/B/T/t.gp5"), b"a score").unwrap();
+    let request = |path: &str, file: &str| {
+        json!({ "view": { "path": path, "title": "T", "artist": "A", "kind": "song", "scores": [{ "sha256": "file:t", "format": "gp5", "sources": [{ "kind": "loose", "path": file }] }] }, "rig": true }).to_string()
+    };
+    // changes are off: an export writes nothing to the library
+    let (status, head, body) = ask(&served, "POST", "/__web/export", &[API], &request("A/B/T", "t.gp5"));
+    assert!(status == 200 && body.starts_with("PK"), "{body}");
+    assert!(head.contains("x-mt-step: %7B") && head.contains("A%20%2D%20T%2Empak"), "{head}");
+    assert_eq!(ask(&served, "POST", "/__web/bar_scores", &[API], "[]").2, "[]");
+    fs::write(served.root.parent().unwrap().join("outside.gp5"), b"not yours").unwrap();
+    for (path, file) in [("..", "outside.gp5"), ("A/B/T", "../../../../outside.gp5")] {
+        assert_eq!(ask(&served, "POST", "/__web/export", &[API], &request(path, file)).0, 400, "{path} {file}");
+    }
 }

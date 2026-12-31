@@ -111,6 +111,34 @@ impl<P: DocProvider> Source for ProviderSource<P> {
     }
 
     fn list_with_progress(&self, on_found: &mut (dyn FnMut(usize) + Send)) -> Result<Vec<Entry>, String> {
+        self.walk(&|_| true, on_found)
+    }
+
+    fn list_under(&self, dirs: &[String]) -> Result<Vec<Entry>, String> {
+        let inside = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+        let mut out = self.walk(&|folder| dirs.iter().any(|d| inside(d, folder) || inside(folder, d)), &mut |_| {})?;
+        out.retain(|e| dirs.iter().any(|d| inside(&e.path, d)));
+        Ok(out)
+    }
+
+    fn open(&self, path: &str) -> std::io::Result<File> {
+        let id = self.ids.lock().unwrap().get(path).cloned().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, format!("No such file: {path}")))?;
+        self.provider.open(&id)
+    }
+
+    fn open_seekable(&self, path: &str) -> std::io::Result<File> {
+        let mut file = self.open(path)?;
+        // a file descriptor from a provider may be a pipe (a cloud file streamed to the app): it cannot seek, so it is copied out first
+        match file.seek(SeekFrom::Start(0)) {
+            Ok(_) => Ok(file),
+            Err(_) => self.spool(file),
+        }
+    }
+}
+
+impl<P: DocProvider> ProviderSource<P> {
+    /// Lists the tree, going into the folders `into` keeps.
+    fn walk(&self, into: &(dyn Fn(&str) -> bool + Sync), on_found: &mut (dyn FnMut(usize) + Send)) -> Result<Vec<Entry>, String> {
         struct State {
             queue: VecDeque<(String, String)>,
             active: usize,
@@ -154,7 +182,7 @@ impl<P: DocProvider> Source for ProviderSource<P> {
                                     let added = !entries.is_empty();
                                     g.out.extend(entries);
                                     g.ids.extend(ids);
-                                    g.queue.extend(subdirs);
+                                    g.queue.extend(subdirs.into_iter().filter(|(_, path)| into(path)));
                                     if added {
                                         count = Some(g.out.len());
                                     }
@@ -183,19 +211,5 @@ impl<P: DocProvider> Source for ProviderSource<P> {
         g.out.sort_by(|a, b| cmp16(&a.path, &b.path));
         *self.ids.lock().unwrap() = g.ids;
         Ok(g.out)
-    }
-
-    fn open(&self, path: &str) -> std::io::Result<File> {
-        let id = self.ids.lock().unwrap().get(path).cloned().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, format!("No such file: {path}")))?;
-        self.provider.open(&id)
-    }
-
-    fn open_seekable(&self, path: &str) -> std::io::Result<File> {
-        let mut file = self.open(path)?;
-        // a file descriptor from a provider may be a pipe (a cloud file streamed to the app): it cannot seek, so it is copied out first
-        match file.seek(SeekFrom::Start(0)) {
-            Ok(_) => Ok(file),
-            Err(_) => self.spool(file),
-        }
     }
 }

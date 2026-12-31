@@ -142,6 +142,19 @@ impl Source for PathSource {
         Ok(out)
     }
 
+    fn list_under(&self, dirs: &[String]) -> Result<Vec<Entry>, String> {
+        let mut out = Vec::new();
+        for dir in dirs {
+            if dir.split('/').any(|p| p == ".." || p == "." || p.is_empty()) {
+                return Err("invalid path".into());
+            }
+            walk(&dir.split('/').fold(self.root.clone(), |p, s| p.join(s)), dir, self.stubs, &mut out, &mut |_| {})?;
+        }
+        out.sort_by(|a, b| cmp16(&a.path, &b.path));
+        out.dedup_by(|a, b| a.path == b.path);
+        Ok(out)
+    }
+
     fn open(&self, path: &str) -> std::io::Result<File> {
         if path.split('/').any(|p| p == ".." || p == ".") {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid path"));

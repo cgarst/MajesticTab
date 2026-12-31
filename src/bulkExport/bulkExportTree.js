@@ -5,6 +5,7 @@
 import { exportWarningSentences } from '../folderLibraryText.js';
 import { nativePlaceOf } from '../libraryReadNative.js';
 import { extractPlayedBarsFromFile } from '../urlImport/attachSync.js';
+import { playedBarsOf } from '../songExport.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const aborted = () => Object.assign(new Error('Export cancelled'), { name: 'AbortError' });
@@ -31,20 +32,6 @@ function uniqueName(name, used) {
     return out;
 }
 
-// A sync map that is, or may be (a stub: its points are still in the pack), a list of bar times
-const mayHoldBarTimes = (view) => (view.recordings || []).some((r) => (r.syncs || []).some(({ data }) => data?.anchorType === 'bar' && (data.stub === 1 || typeof data.points?.[0] === 'number')));
-
-/** The bars played by the scores that lists of bar times are for, by score sha256. Only alphaTab knows them; the native side places the times. */
-async function playedBarsOf(core, place, views, readPlayedBars) {
-    const out = {};
-    const candidates = views.filter(mayHoldBarTimes);
-    if (!candidates.length) return out;
-    for (const { sha256, data } of await core.invoke('bulk_export_bar_scores', { place, views: candidates })) {
-        out[sha256] = await readPlayedBars(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)));
-    }
-    return out;
-}
-
 /**
  * Exports one .mpak per song. Resolves { files, exported, failed: [{ path, reason }], skipped, warnings }, { empty: true } when there was nothing to
  * export, or { cancelled: true, exported }. In the app the native side writes the packs, into `dir` when one is given and else into the app's cache, and
@@ -64,7 +51,7 @@ export async function runPackExport({ lib, artist = '', dir = null, signal, onPr
         const onAbort = () => { core.invoke('bulk_export_cancel').catch(() => {}); };
         signal?.addEventListener('abort', onAbort, { once: true });
         try {
-            const playedBars = await playedBarsOf(core, place, views, readPlayedBars);
+            const playedBars = await playedBarsOf(views, (some) => core.invoke('bulk_export_bar_scores', { place, views: some }), readPlayedBars);
             if (signal?.aborted) return { cancelled: true, exported: 0 };
             const res = await core.invoke('bulk_export_packs', { place, views, playedBars, dir, nowMs: Date.now(), onEvent: channel });
             if (res?.status === 'cancelled') return { cancelled: true, exported: res.exported ?? 0 };

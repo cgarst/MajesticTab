@@ -31,7 +31,10 @@ use std::time::{Duration, Instant, SystemTime};
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
 use base64::Engine;
+use library_read::export::{bar_time_scores, export_song};
 use library_read::path_source::PathSource;
+use library_read::song_data::PlayedBars;
+use library_read::source::{Entry, Source};
 use library_read::reconcile::State;
 use library_read::run::{run, Event, Finish};
 use percent_encoding::{percent_decode_str, utf8_percent_encode, NON_ALPHANUMERIC};
@@ -772,6 +775,58 @@ fn read_library(root: &Path, body: &[u8]) -> Result<Value, String> {
     Ok(json!({ "events": events, "finish": finish }))
 }
 
+/// The library as a browser's export reads it: what it sends names files, so each is held to the library folder like any other path.
+struct Contained(PathSource);
+
+impl Contained {
+    fn real(&self, path: &str) -> Result<PathBuf, String> {
+        resolve(&self.0.root, &format!("{VIRTUAL_ROOT}/{path}"))
+    }
+}
+
+impl Source for Contained {
+    fn list(&self) -> Result<Vec<Entry>, String> {
+        self.0.list()
+    }
+    fn list_under(&self, dirs: &[String]) -> Result<Vec<Entry>, String> {
+        for dir in dirs {
+            self.real(dir)?;
+        }
+        self.0.list_under(dirs)
+    }
+    fn open(&self, path: &str) -> std::io::Result<fs::File> {
+        fs::File::open(self.real(path).map_err(std::io::Error::other)?)
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportRequest {
+    view: Value,
+    #[serde(default)]
+    played_bars: PlayedBars,
+    rig: bool,
+    now_ms: Option<u64>,
+}
+
+/// A song's pack (library-read's export.rs) for a browser: the bytes, and `{ filename, warnings }`.
+fn export_pack(root: &Path, body: &[u8]) -> Result<(Vec<u8>, Value), String> {
+    let ask: ExportRequest = serde_json::from_slice(body).map_err(|e| e.to_string())?;
+    let dir = std::env::temp_dir().join(format!("mt-export-{}", new_token()));
+    fs::create_dir_all(&dir).map_err(io)?;
+    let made = export_song(&Contained(PathSource::new(root, false)), &ask.view, &ask.played_bars, &dir, ask.now_ms, ask.rig)
+        .and_then(|pack| Ok((fs::read(&pack.path).map_err(io)?, json!({ "filename": pack.filename, "warnings": pack.warnings }))));
+    let _ = fs::remove_dir_all(&dir);
+    made
+}
+
+/// The scores whose played bars the browser has to read before it asks for the pack.
+fn bar_scores(root: &Path, body: &[u8]) -> Result<Value, String> {
+    let views: Vec<Value> = serde_json::from_slice(body).map_err(|e| e.to_string())?;
+    let scores = bar_time_scores(&Contained(PathSource::new(root, false)), &views)?;
+    Ok(scores.into_iter().map(|s| json!({ "sha256": s.sha256, "data": base64::engine::general_purpose::STANDARD.encode(s.data) })).collect())
+}
+
 fn classtab_zip() -> Result<Vec<u8>, String> {
     let client = provider_api::client()?;
     RUNTIME.block_on(async {
@@ -793,7 +848,7 @@ fn call(context: &Context, mut request: Request, name: &str, params: &HashMap<St
     let number = |key: &str| params.get(key).and_then(|v| v.parse::<u64>().ok());
     let own = context.host.endpoint(name);
     let writing = matches!(name, "write" | "mkdir" | "rename" | "remove" | "copy" | "classtab_zip") || own.is_some_and(|e| e.writes);
-    let post = own.map_or(writing || matches!(name, "library_read" | "provider"), |e| e.post);
+    let post = own.map_or(writing || matches!(name, "library_read" | "provider" | "export" | "bar_scores"), |e| e.post);
     if (*request.method() == Method::Post) != post {
         return send_json(request, 405, json!({ "error": "Method not allowed" }));
     }
@@ -847,6 +902,18 @@ fn call(context: &Context, mut request: Request, name: &str, params: &HashMap<St
         };
     }
 
+    // The export of a song, which writes nothing to the library
+    if name == "export" {
+        return match read_body(&mut request).and_then(|body| export_pack(&context.root, &body)) {
+            // The pack is the body; its name and what could not go in it go in a header, as for a provider's file
+            Ok((bytes, about)) => {
+                let about = utf8_percent_encode(&about.to_string(), NON_ALPHANUMERIC).to_string();
+                send(request, 200, "application/octet-stream", bytes, vec![head("x-mt-step", &about)])
+            }
+            Err(e) => send_json(request, 400, json!({ "error": e })),
+        };
+    }
+
     if name == "provider" {
         return match read_body(&mut request).map_err(ApiError::Other).and_then(|body| ask_provider(&context.root, &body)) {
             Ok(step) => match step {
@@ -883,6 +950,7 @@ fn call(context: &Context, mut request: Request, name: &str, params: &HashMap<St
                 serde_json::to_value(crate::files::list_files(&dir, prefix)?).map_err(|e| e.to_string())?
             }
             "library_read" => read_library(&context.root, &read_body(&mut request)?)?,
+            "bar_scores" => bar_scores(&context.root, &read_body(&mut request)?)?,
             "stat" => stat_value(&fs::metadata(at("path")?).map_err(io)?),
             "exists" => json!(at("path")?.exists()),
             "readdir" => {

@@ -27,6 +27,13 @@ pub trait Source {
     fn list_with_progress(&self, _on_found: &mut (dyn FnMut(usize) + Send)) -> Result<Vec<Entry>, String> {
         self.list()
     }
+    /// The files under the folders `dirs` (library paths), for a reader that needs one song and not the whole library. A source that
+    /// can walk only part of itself does; the others list everything and keep what is under them.
+    fn list_under(&self, dirs: &[String]) -> Result<Vec<Entry>, String> {
+        let mut out = self.list()?;
+        out.retain(|e| dirs.iter().any(|d| e.path.strip_prefix(d.as_str()).is_some_and(|rest| rest.starts_with('/'))));
+        Ok(out)
+    }
     /// The file's bytes, read-only. A read from start to end is all it promises: a file behind a content provider may be a pipe.
     fn open(&self, path: &str) -> std::io::Result<File>;
     /// The same, for a reader that jumps around (a pack's directory is at its end). Sources whose files may not be seekable spool them.

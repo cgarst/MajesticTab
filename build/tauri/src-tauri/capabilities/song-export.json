@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "song-export",
+  "description": "The folder an export is made in: a server library's song is copied there first, and the finished pack is read from it (src/songExport.js)",
+  "windows": ["main"],
+  "platforms": ["macOS", "windows", "linux", "iOS", "android"],
+  "permissions": [
+    "fs:allow-mkdir",
+    "fs:allow-read-file",
+    "fs:allow-write-file",
+    "fs:allow-remove",
+    { "identifier": "fs:scope", "allow": [{ "path": "$APPCACHE/song-export" }, { "path": "$APPCACHE/song-export/**" }] }
+  ]
+}

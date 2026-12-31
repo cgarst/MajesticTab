@@ -4,12 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isFolderLibraryEnabled, installFolderLibraryHook, createCacheTable, backfillSongJsonIndex } from '../src/folderLibrary.js';
 import { createMemoryStore } from './helpers/memoryStore.js';
-import { createTestFolderLibrary as createFolderLibrary, cliNativeRead } from './storage/nativeReadHarness.mjs';
+import { createTestFolderLibrary as createFolderLibrary, inExportApp, cliNativeRead } from './storage/nativeReadHarness.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { saveBookJson, newBookJson } from '../src/storage/bookJson.js';
-import { sha256 } from '../src/mpak/core/index.js';
+import { sha256, openMpak, bytesSource } from '../src/mpak/core/index.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 
 const u8 = (s) => new TextEncoder().encode(s);
@@ -276,11 +276,12 @@ test('text tabs: an exported pack carries the text with its real sha256 and its 
     await lib.addMusic({ song: { artist: 'A', album: 'B', title: 'T' }, scores: [{ name: 't.txt', data: u8('e|--5--|\n') }] });
     await lib.noteOpened('A/B/T');
     await lib.writeMapping('A/B/T', { scoreSha: 'file:t.txt', recordingId: 'yt-zz', anchorType: 'text', points: [{ timeMs: 0, line: 0 }, { timeMs: 900, line: 1 }], newRecording: { id: 'yt-zz', role: 'original', sources: [{ type: 'youtube', videoId: 'zzzzzzzzzzz' }] } });
-    const out = await lib.exportMpak('A/B/T');
-    assert.ok(out?.manifest, JSON.stringify(out?.warnings));
-    assert.equal(out.manifest.scores[0].sha256, await sha256(u8('e|--5--|\n')));
+    const out = await inExportApp(() => lib.exportMpak('A/B/T'));
+    const { manifest, warnings } = await openMpak(bytesSource(new Uint8Array(await out.blob.arrayBuffer())));
+    assert.deepEqual(warnings, []);
+    assert.equal(manifest.scores[0].sha256, await sha256(u8('e|--5--|\n')));
     assert.ok(!out.warnings.some((w) => w.code === 'score-hash-differs' || w.code === 'score-skipped'), JSON.stringify(out.warnings));
-    assert.equal(out.counts.sync, 1);
+    assert.ok(manifest.recordings[0].sync.main);
 });
 
 test('books: a book under the album, the same PDF again adds nothing, slices inside it, an album song with a page range of it, removing the book with its slices', async () => {
@@ -516,4 +517,28 @@ test('backfillSongJsonIndex removes the earlier index.packs and its sync points'
     const text = new TextDecoder().decode(await store.read('Band/Album/Song/song.json'));
     assert.ok(!text.includes('"points"') && !text.includes('"packs"'));
     assert.equal(JSON.parse(text).index.packSummaries['Song.mpak'].summary.recordings[0].sync.s1.count, 1);
+});
+
+test('exportMpak and exportAll: null where there is no library; a song exports and an unknown path is null', async () => {
+    const off = await noLibrary(() => ({ lib: createFolderLibrary({ storage: flag(), ...createFakeIndexedDb() }) }));
+    assert.equal(await noLibrary(() => off.lib.exportMpak('a/b/c')), null);
+    assert.equal(await noLibrary(() => off.lib.exportAll({ sink: async () => {} })), null);
+
+    const fake = createFakeIndexedDb();
+    const lib = createFolderLibrary({ storage: flag(), ...fake });
+    await lib.refresh();
+    const store = createIndexedDbStore(fake);
+    await store.open({ create: true });
+    await store.write('Band/Album/Tune/Tune.gp5', u8('score'));
+    await store.write('Band/Album/Tune/take.flac', u8('audio'));
+    await lib.refresh();
+    await inExportApp(async () => {
+        const out = await lib.exportMpak('Band/Album/Tune');
+        assert.equal(out.filename, 'Band - Tune.mpak');
+        assert.deepEqual((await openMpak(bytesSource(new Uint8Array(await out.blob.arrayBuffer())))).warnings, []);
+        assert.equal(await lib.exportMpak('no/such/song'), null);
+        const names = [];
+        const all = await lib.exportAll({ sink: async ({ name }) => names.push(name) });
+        assert.deepEqual([names, all.exported], [['Band/Album/Tune.mpak'], 1]);
+    });
 });

@@ -185,3 +185,46 @@ export async function readStoreViews(store, { state = null } = {}) {
     }
     return { result, views, inputsByPath, finish: out.finish };
 }
+
+const cliJson = (args) => {
+    const run = spawnSync(ensureCli(), args, { encoding: 'utf8', maxBuffer: 1 << 28 });
+    if (run.status !== 0) throw (run.stderr || `library-read-cli exited ${run.status}`).trim();   // a command refuses with a string
+    return JSON.parse(run.stdout);
+};
+
+/**
+ * The app's side of an export for `run()` (src/songExport.js, bulkExport/bulkExportTree.js): its commands answered by the CLI, its file functions
+ * and cache folder by node's. `source(place)` gives the CLI's source arguments for a place; `nowMs` pins the pack's time.
+ */
+export async function inExportApp(run, { source = (place) => [place.root], readFile } = {}) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-export-app-'));
+    const file = (name, value) => { const p = path.join(tmp, name); fs.writeFileSync(p, JSON.stringify(value)); return p; };
+    const invoke = async (command, args) => {
+        const common = () => ['--views', file('views.json', args.views ?? [args.view]), '--played', file('played.json', args.playedBars ?? {})];
+        if (command === 'bulk_export_bar_scores') {
+            return cliJson(['bar-scores', ...source(args.place), '--views', file('views.json', args.views)]).map((s) => ({ sha256: s.sha256, data: Buffer.from(s.hex, 'hex').toString('base64') }));
+        }
+        if (command !== 'export_song_pack' && command !== 'bulk_export_packs') throw new Error(`no such command: ${command}`);
+        const out = args.dir ?? path.join(tmp, 'out');
+        await fsp.mkdir(out, { recursive: true });
+        const one = command === 'export_song_pack';
+        return cliJson([one ? 'export-song' : 'export', ...source(args.place), ...common(), '--out', out, '--now', String(args.nowMs), ...(one && !args.rig ? ['--no-rig'] : [])]);
+    };
+    const before = globalThis.window;
+    globalThis.window = { __TAURI__: {
+        core: { invoke, Channel: class {} },
+        path: { appCacheDir: async () => path.join(tmp, 'cache') },
+        fs: {
+            mkdir: (p, o) => fsp.mkdir(p, o),
+            writeFile: (p, data) => fsp.writeFile(p, data),
+            readFile: readFile || (async (p) => new Uint8Array(await fsp.readFile(p))),
+            remove: (p, o) => fsp.rm(p, o),
+        },
+    } };
+    try {
+        return await run({ cache: path.join(tmp, 'cache') });
+    } finally {
+        if (before === undefined) delete globalThis.window; else globalThis.window = before;
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+}

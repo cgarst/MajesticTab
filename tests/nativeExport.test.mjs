@@ -1,21 +1,20 @@
 // Run with: node --test tests/nativeExport.test.mjs
 // The native bulk export (build/tauri/library-read, through library-read-cli): what a pack holds, driven through runPackExport as the app
-// drives it. Every expectation is written out here. While the JavaScript export (storage/folderExport.js) exists, each pack is also
-// compared with its pack; only `sameAsJs` and its import belong to that.
+// drives it, and each song again through Export as .mpak (src/songExport.js). Every expectation is written out here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { createMemoryStore } from './helpers/memoryStore.js';
-import { ensureCli, readStoreViews, syncStoreToDir } from './storage/nativeReadHarness.mjs';
+import { readStoreViews, syncStoreToDir, inExportApp } from './storage/nativeReadHarness.mjs';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
-import { slimSummary, viewWithSyncs, isSyncStub } from '../src/storage/packSyncs.js';
+import { slimSummary, isSyncStub } from '../src/storage/packSyncs.js';
 import { writeRigFile } from '../src/rig/rigFile.js';
 import { openMpak, buildMpak, concatParts, sha256, bytesSource, readDirectory, readEntry, derivedPackId } from '../src/mpak/core/index.js';
 import { runPackExport } from '../src/bulkExport/bulkExportTree.js';
-import { exportSongAsMpak } from '../src/storage/folderExport.js';
+import { exportSong, exportEachSong } from '../src/songExport.js';
+import { newBookJson, saveBookJson } from '../src/storage/bookJson.js';
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 const u8 = (s) => (typeof s === 'string' ? enc.encode(s) : s);
@@ -49,12 +48,6 @@ async function stubbedViews(store) {
     return Object.values(views);
 }
 
-function cli(args) {
-    const run = spawnSync(ensureCli(), args, { encoding: 'utf8', maxBuffer: 1 << 28 });
-    if (run.status !== 0) throw new Error(run.stderr || `library-read-cli exited ${run.status}`);
-    return JSON.parse(run.stdout);
-}
-
 /** The picked-folder tree library-read's TreeProvider reads, of a folder on disk. */
 function treeOf(dir, name = 'root') {
     if (!fs.statSync(dir).isDirectory()) return { name, mtime: 1, hex: fs.readFileSync(dir).toString('hex') };
@@ -74,24 +67,22 @@ async function nativeExport(store, views, { saf = false, pipes = false } = {}) {
             fs.writeFileSync(tree, JSON.stringify(treeOf(root)));
             source = [tree, '--tree', ...(pipes ? ['--pipes'] : [])];
         }
-        const file = (name, value) => { const p = path.join(tmp, name); fs.writeFileSync(p, JSON.stringify(value)); return p; };
-        const invoke = async (command, args) => {
-            const viewsFile = file('views.json', args.views);
-            if (command === 'bulk_export_bar_scores') {
-                return cli(['bar-scores', ...source, '--views', viewsFile]).map((s) => ({ sha256: s.sha256, data: Buffer.from(s.hex, 'hex').toString('base64') }));
-            }
-            assert.equal(command, 'bulk_export_packs');
-            return cli(['export', ...source, '--views', viewsFile, '--played', file('played.json', args.playedBars), '--out', out, '--now', String(NOW)]);
-        };
-        globalThis.window = { __TAURI__: { core: { invoke, Channel: class {} } } };
         const lib = { enabled: true, listSongs: () => views, place: () => (saf ? { kind: 'saf-folder', uri: 'x' } : { kind: 'folder', root }) };
-        const result = await runPackExport({ lib, readPlayedBars });
-        const packs = {};
-        const songs = views.filter((v) => !result.failed.some((f) => f.path === v.path));
-        for (const [i, v] of songs.entries()) packs[v.path] = new Uint8Array(fs.readFileSync(result.files[i]));
-        return { ...result, packs };
+        return await inExportApp(async () => {
+            const result = await runPackExport({ lib, dir: out, readPlayedBars });
+            const packs = {};
+            const songs = views.filter((v) => !result.failed.some((f) => f.path === v.path));
+            for (const [i, v] of songs.entries()) packs[v.path] = new Uint8Array(fs.readFileSync(result.files[i]));
+            // Export as .mpak makes the same pack of each song, reading that song alone
+            for (const v of songs) {
+                const one = await exportSong(store, v, { place: lib.place(), now: NOW, readPlayedBars });
+                const bytes = new Uint8Array(await one.blob.arrayBuffer());
+                assert.deepEqual(await contents(bytes), await contents(packs[v.path]), v.path);
+                assert.deepEqual(codes(one.warnings), codes(result.warnings.filter((w) => w.path === v.path)), v.path);
+            }
+            return { ...result, packs };
+        }, { source: () => source });
     } finally {
-        delete globalThis.window;
         fs.rmSync(tmp, { recursive: true, force: true });
     }
 }
@@ -119,14 +110,6 @@ async function opened(native, song) {
 }
 
 const codes = (warnings) => warnings.map((w) => [w.code, w.recording ?? '', w.score ?? ''].join(' ')).sort();
-
-async function sameAsJs(store, views, native) {
-    for (const view of views) {
-        const js = await exportSongAsMpak(store, await viewWithSyncs(store, view), { now: NOW, readPlayedBars });
-        assert.deepEqual(await contents(native.packs[view.path]), await contents(new Uint8Array(await js.blob.arrayBuffer())), view.path);
-        assert.deepEqual(codes(native.warnings.filter((w) => w.path === view.path)), codes(js.warnings), view.path);
-    }
-}
 
 const LOOSE = 'Band/Album/Loose', PACKED = 'Band/Album/Packed';
 const audio = (seed) => new Uint8Array(2000).map((_, i) => (i * seed) % 251);
@@ -218,7 +201,6 @@ test('loose files: provenance, stems, a stem group and lists of bar times', asyn
     assert.deepEqual(pack.files[stems[0].sync.main].points, points(500, 1500));
     assert.equal(pack.files['audio/drums.flac'], await sha256(audio(11)));
     assert.ok(!JSON.stringify(m).includes('tabs.example'));
-    await sameAsJs(s, views, native);
 });
 
 async function packedSongIsWhole(native) {
@@ -243,7 +225,6 @@ test('pack-sourced content: stubbed sync maps, bar times, stems, rig and tone ch
     const native = await nativeExport(s, views);
     await packedSongIsWhole(native);
     assert.deepEqual(native.warnings, []);
-    await sameAsJs(s, views, native);
 });
 
 test('a picked folder on Android, with files that can seek and pipes that cannot, gives the same packs', async () => {
@@ -254,7 +235,6 @@ test('a picked folder on Android, with files that can seek and pipes that cannot
         const native = await nativeExport(s, views, { saf: true, pipes });
         assert.deepEqual(native.failed, []);
         await packedSongIsWhole(native);
-        await sameAsJs(s, views, native);
     }
 });
 
@@ -275,12 +255,125 @@ test('the song\'s own rig.mrig wins over a pack\'s; one that cannot be read is s
     assert.equal(packed.manifest.rigs[0].name, 'Own rig');
     assert.equal(packed.files['rig/own.nam'], undefined, 'a capture that is not the file its tone was made with is left out');
     assert.equal(packed.files['rig/lead.nam'], undefined);
-    await sameAsJs(s, views, native);
 
     await s.write(`${LOOSE}/rig.mrig`, u8('not a zip'));
     views = await stubbedViews(s);
     native = await nativeExport(s, views);
     assert.equal((await opened(native, LOOSE)).manifest.rigs, undefined);
     assert.ok(native.warnings.some((w) => w.path === LOOSE && w.code === 'rig-unreadable'));
-    await sameAsJs(s, views, native);
+});
+
+/** Export as .mpak of one song of a library Rust cannot read in place (a server's): what it needs is copied down first. */
+async function copiedExport(store, view, options = {}) {
+    return inExportApp(async ({ cache }) => {
+        const made = await exportSong(store, view, { place: { kind: 'server', root: 'x' }, now: NOW, readPlayedBars, ...options });
+        assert.deepEqual(fs.readdirSync(path.join(cache, 'song-export')), [], 'the copy and the pack are removed');
+        const pack = await openMpak(bytesSource(new Uint8Array(await made.blob.arrayBuffer())));
+        assert.deepEqual(pack.warnings, []);
+        return { ...made, pack, manifest: pack.manifest };
+    });
+}
+const viewsOf = async (store) => Object.values((await readStoreViews(store)).views);
+
+test('a server library: each file of the song is asked for once, all before the first arrives, and nothing is written to it', async () => {
+    const s = await looseSong();
+    await addPackSong(s);
+    const views = await stubbedViews(s);
+    const before = [...s.dump()].map(([p, b]) => [p, [...b].join()]);
+    const read = s.read.bind(s), asked = [];
+    let arrived = 0, askedFirst = 0;
+    s.read = async (p, o) => { asked.push(p); await new Promise((r) => setTimeout(r, 5)); askedFirst ||= asked.length; arrived++; return read(p, o); };
+    const loose = await copiedExport(s, views.find((v) => v.path === LOOSE));
+    assert.equal(asked.length, new Set(asked).size);
+    assert.ok(asked.every((p) => p.startsWith(`${LOOSE}/`) && !p.endsWith('.json')), String(asked));
+    assert.equal(askedFirst, asked.length);
+    assert.equal(arrived, asked.length);
+    assert.equal(loose.manifest.recordings.length, 6);
+    assert.equal(loose.filename, 'Band - Loose.mpak');
+    s.read = read;
+    const packed = await copiedExport(s, views.find((v) => v.path === PACKED));
+    assert.equal(packed.manifest.id, 'pack-id-1');
+    assert.deepEqual(packed.manifest.rigs.map((r) => r.name), ['Pack rig']);
+    assert.equal((await copiedExport(s, views.find((v) => v.path === PACKED), { rig: false })).manifest.rigs, undefined);
+    assert.deepEqual([...s.dump()].map(([p, b]) => [p, [...b].join()]), before);
+});
+
+test('spec fields only, the default tab and the picked recording first; a missing audio file is a warning', async () => {
+    const s = await storeOf({ [`${LOOSE}/a.gp5`]: 'first score', [`${LOOSE}/b.gp5`]: 'second score' });
+    const second = await sha256(u8('second score'));
+    await saveSongJson(s, LOOSE, { base: null, next: {
+        ...newSongJson(), pinned: true, defaultTab: second, selected: { original: 'y2' },
+        recordings: [
+            { id: 'y1', role: 'alternate', sources: [{ type: 'youtube', videoId: 'abc123abc12' }] },
+            { id: 'y2', role: 'alternate', sources: [{ type: 'file', path: 'gone.flac' }, { type: 'youtube', videoId: 'zzzzzzzzzzz' }] },
+        ],
+    } });
+    const [view] = await viewsOf(s);
+    const out = await copiedExport(s, view);
+    assert.equal(out.manifest.scores[0].sha256, second);
+    assert.equal(out.manifest.recordings[0].sources[0].videoId, 'zzzzzzzzzzz');
+    assert.ok(out.warnings.some((w) => w.code === 'source-skipped'));
+    assert.deepEqual(Object.keys(out.manifest).sort(), ['createdAt', 'format', 'generator', 'id', 'recordings', 'scores', 'song', 'version']);
+    for (const word of ['pinned', 'defaultTab', 'majestictab_song']) assert.ok(!JSON.stringify(out.manifest).includes(word), word);
+});
+
+test('a book slice exports its page range with the whole parent PDF, and says so; a book is not a song', async () => {
+    const pdf = u8('%PDF fake book'), sha = await sha256(pdf);
+    const B = 'Band/Album/Books/Fake Book';
+    const s = await storeOf({ [`${B}/fake.pdf`]: pdf });
+    await saveBookJson(s, B, { base: null, next: { ...newBookJson(), pdfs: { [sha]: { label: 'Vol 1', pages: 300 } } } });
+    await saveSongJson(s, `${B}/Blackbird`, { base: null, next: { ...newSongJson(), song: { artist: 'The Beatles', album: 'White Album' }, tabs: { [sha]: { book: sha, startPage: 41, endPage: 43 } } } });
+    const views = await viewsOf(s);
+    const slice = views.find((v) => v.title === 'Blackbird'), book = views.find((v) => v.kind === 'book');
+    const out = await copiedExport(s, slice);
+    assert.deepEqual([out.manifest.scores[0].format, out.manifest.scores[0].startPage, out.manifest.scores[0].endPage], ['pdf', 41, 43]);
+    assert.ok(out.warnings.some((w) => w.code === 'book-pdf-whole'));
+    // in place too, where one song's export lists only its folder and its book's
+    const native = await nativeExport(s, views.filter((v) => v.kind !== 'book'));
+    assert.equal((await opened(native, slice.path)).manifest.scores[0].sha256, sha);
+    await assert.rejects(() => copiedExport(s, book), /book is not a song/);
+});
+
+test('a text tab: the pack carries the text with its real sha256 and its mapping', async () => {
+    const s = await storeOf({ [`${LOOSE}/t.txt`]: 'e|--5--|\n' });
+    await s.write(`${LOOSE}/sync/yt.json`, json({ version: 1, recording: 'yt-zz', score: 'main', anchorType: 'text', points: [{ timeMs: 0, line: 0 }, { timeMs: 900, line: 1 }] }));
+    await saveSongJson(s, LOOSE, { base: null, next: {
+        ...newSongJson(), recordings: [{ id: 'yt-zz', role: 'original', sources: [{ type: 'youtube', videoId: 'zzzzzzzzzzz' }] }],
+        sync: [{ recording: 'yt-zz', score: 'file:t.txt', file: 'sync/yt.json' }],
+    } });
+    const native = await nativeExport(s, await viewsOf(s));
+    const pack = await opened(native, LOOSE);
+    assert.equal(pack.manifest.scores[0].sha256, await sha256(u8('e|--5--|\n')));
+    assert.ok(pack.manifest.recordings[0].sync.main);
+    assert.ok(!native.warnings.some((w) => ['score-hash-differs', 'score-skipped', 'sync-score-missing'].includes(w.code)));
+});
+
+test('a song with no score is listed as failed and the rest go on; Export as .mpak refuses it', async () => {
+    const s = await storeOf({ [`${LOOSE}/Loose.gp5`]: 'loose score', 'B2/Alb/Audio Only/take.flac': 'audio only' });
+    const views = await viewsOf(s);
+    const none = views.find((v) => v.path === 'B2/Alb/Audio Only');
+    const native = await nativeExport(s, views);
+    assert.deepEqual(native.failed.map((f) => f.path), [none.path]);
+    assert.match(native.failed[0].reason, /no score/);
+    assert.equal(native.exported, 1);
+    await assert.rejects(() => copiedExport(s, none), /no score/);
+    // a library that cannot be read in place goes song by song
+    const lib = { enabled: true, listSongs: () => views, place: () => ({ kind: 'server' }), exportAll: ({ sink, onProgress, views: chosen }) => exportEachSong(s, chosen, { sink, onProgress, place: { kind: 'server' } }) };
+    const one = await inExportApp(() => runPackExport({ lib }));
+    assert.deepEqual([one.exported, one.failed.map((f) => f.path), one.files.map((f) => f.name)], [1, [none.path], ['Band - Loose.mpak']]);
+});
+
+test('web access asks the computer, with the bars the page read', async () => {
+    const s = await looseSong();
+    const views = await stubbedViews(s);
+    const asked = [];
+    globalThis.window = { __MT_REMOTE__: {
+        barScores: async () => [{ sha256: 'h', data: btoa('score') }],
+        exportSong: async (ask) => { asked.push(ask); return { bytes: u8('PK'), filename: 'a.mpak', warnings: [] }; },
+    } };
+    try {
+        const made = await exportSong(s, views[0], { rig: false, now: NOW, readPlayedBars });
+        assert.deepEqual([made.filename, await made.blob.text()], ['a.mpak', 'PK']);
+        assert.deepEqual(asked, [{ view: views[0], playedBars: { h: PLAYED }, rig: false, nowMs: NOW }]);
+    } finally { delete globalThis.window; }
 });

@@ -100,6 +100,13 @@
         throw new Error(`${command} is not available in a browser`);
     }
 
+    // The computer makes a song's .mpak (songExport.js): the pack is the reply's body, its name and warnings are in a header
+    async function exportSong(ask) {
+        const response = await request('export', {}, JSON.stringify(ask));
+        return { ...JSON.parse(decodeURIComponent(response.headers.get('x-mt-step'))), bytes: new Uint8Array(await response.arrayBuffer()) };
+    }
+    const barScores = (views) => post('bar_scores', {}, JSON.stringify(views));
+
     // ---- crypto, which a browser offers only to https and localhost ----
 
     const rotr = (x, n) => (x >>> n) | (x << (32 - n));
@@ -314,5 +321,5 @@
         } catch (err) { global.console?.warn('[Remote access] the settings of the computer did not come:', err); }
     }
 
-    global.__MT_REMOTE__ = { invoke, fs, libraryRead, providerStep, allowsChanges, splitState, splitRun, can: hostCan, splits, tv, castState, castRun, seed, classtabZip };
+    global.__MT_REMOTE__ = { invoke, fs, libraryRead, exportSong, barScores, providerStep, allowsChanges, splitState, splitRun, can: hostCan, splits, tv, castState, castRun, seed, classtabZip };
 })(globalThis);

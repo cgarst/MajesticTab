@@ -1,7 +1,8 @@
-//! Native bulk export (port of `src/storage/folderExport.js`):
-//! `export_packs` writes one spec-valid `.mpak` per song view into a folder, streaming each to disk so large libraries never sit in memory.
+//! The export of a library song as `.mpak`, the only one there is: built from the merged song view, with spec fields only (nothing
+//! app-side, no address; the manifest is checked before it is written). `export_song` writes one song's pack ("Export as .mpak");
+//! `export_packs` writes one per song view into a folder ("Export files"), streaming each to disk so large libraries never sit in memory.
 //! A list of bar times needs the bars its score plays, which only alphaTab knows: `bar_time_scores` hands the page those scores,
-//! and the page gives `export_packs` their played bars. tests/nativeExport.test.mjs compares the packs with the JavaScript export's.
+//! and the page gives the export their played bars. tests/nativeExport.test.mjs holds what a pack contains.
 
 use crate::check::{validate_manifest, validate_sync};
 use crate::hash::sha256_hex;
@@ -279,7 +280,7 @@ pub struct BarScore {
 
 /// The scores of `views` that a list of bar times maps a recording to, each once.
 pub fn bar_time_scores(source: &dyn Source, views: &[Value]) -> Result<Vec<BarScore>, String> {
-    let lib = Library::new(source)?;
+    let lib = Library::for_views(source, views)?;
     let list = |v: &Value, k: &str| v.get(k).and_then(|v| v.as_array()).cloned().unwrap_or_default();
     let mut out: Vec<BarScore> = Vec::new();
     for view in views {
@@ -310,6 +311,7 @@ fn build_song_mpak(
     played_bars: &PlayedBars,
     mpak_path: &Path,
     now_ms: u64,
+    rig: bool,
     warnings: &mut Vec<Value>,
 ) -> Result<(), String> {
     let view_path = view.get("path").and_then(|v| v.as_str()).ok_or_else(|| "missing view path".to_string())?;
@@ -878,7 +880,7 @@ fn build_song_mpak(
     }
 
     // The song's rig and tone changes (SPEC section 15)
-    match read_song_rig(lib, view_path) {
+    match if rig { read_song_rig(lib, view_path) } else { Ok(None) } {
         Ok(Some(bundle)) => files.extend(add_to_pack(&mut manifest, bundle).into_iter().map(|(path, bytes)| (path, ArchiveData::Bytes(bytes)))),
         Ok(None) => {}
         Err(e) => {
@@ -933,6 +935,32 @@ fn pack_file_name(view: &Value, out_dir: &Path, used: &mut HashSet<String>) -> S
     name
 }
 
+/// One song's pack, written by `export_song`.
+#[derive(Clone, Debug, Serialize)]
+pub struct SongPack {
+    /// Where it was written, and its name: `Artist - Title.mpak`.
+    pub path: String,
+    pub filename: String,
+    pub warnings: Vec<Value>,
+}
+
+/// "Export as .mpak": the pack of one song view, written into `out_dir`. `rig` false leaves out the song's guitar rig. Fails when
+/// no score of the song can be read (a pack needs one), and for a book.
+pub fn export_song(source: &dyn Source, view: &Value, played_bars: &PlayedBars, out_dir: &Path, now_ms: Option<u64>, rig: bool) -> Result<SongPack, String> {
+    if view.get("kind").and_then(Value::as_str) == Some("book") {
+        return Err("nothing to export: a book is not a song".into());
+    }
+    let lib = Library::for_views(source, std::slice::from_ref(view))?;
+    let filename = pack_file_name(view, out_dir, &mut HashSet::new());
+    let dest = out_dir.join(&filename);
+    let mut warnings = Vec::new();
+    if let Err(why) = build_song_mpak(&lib, view, played_bars, &dest, now_ms.unwrap_or_else(now_ms_fallback), rig, &mut warnings) {
+        let _ = fs::remove_file(&dest);
+        return Err(why);
+    }
+    Ok(SongPack { path: dest.to_string_lossy().into_owned(), filename, warnings })
+}
+
 /// Exports song views as one `.mpak` file each in `out_dir`. A file already there is never replaced; on cancel the finished packs stay.
 pub fn export_packs<F>(
     source: &dyn Source,
@@ -953,7 +981,7 @@ where
         return Ok(out);
     }
     sink.begin("Exporting song packs", &format!("0 of {total}"));
-    let lib = match Library::new(source) {
+    let lib = match Library::for_views(source, views) {
         Ok(lib) => lib,
         Err(e) => {
             sink.end(Outcome::Error, "Export failed");
@@ -982,7 +1010,7 @@ where
         let dest = out_dir.join(pack_file_name(view, out_dir, &mut used));
         let part = dest.with_extension("mpak.part");
         let mut warnings = Vec::new();
-        let made = build_song_mpak(&lib, view, played_bars, &part, now, &mut warnings)
+        let made = build_song_mpak(&lib, view, played_bars, &part, now, true, &mut warnings)
             .and_then(|()| fs::rename(&part, &dest).map_err(|e| e.to_string()));
         match made {
             Ok(()) => {

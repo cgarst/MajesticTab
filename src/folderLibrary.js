@@ -22,7 +22,7 @@ import { ConflictError, readText, writeText } from './storage/contract.js';
 import { storeSource } from './storage/packStore.js';
 import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned, writeDefaultTab, writeSongFacts, writeSongMusicBrainz, writeTabTuning, writeTabDetails, fillTabDetails, writeSynthMidi } from './folderLibraryWrite.js';
 import { readSongJson, updateSongJson, putSongIndex } from './storage/songJson.js';
-import { slimSummary, readViewSyncs, applySyncs, viewWithSyncs } from './storage/packSyncs.js';
+import { slimSummary, readViewSyncs, applySyncs } from './storage/packSyncs.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
 import { planFolderMove, planFolderDelete, runFolderMove, runFolderDelete, isInside } from './storage/pathMove.js';
 import { planBulkRemove, runBulkRemove } from './storage/bulkRemove.js';
@@ -32,7 +32,7 @@ import { foldName } from './storage/layoutNames.js';
 import { planSongCombine, runSongCombine } from './storage/songCombine.js';
 import { planFolderMerge, runFolderMerge } from './storage/folderMerge.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
-import { exportSongAsMpak, exportTreeAsMpaks } from './storage/folderExport.js';
+import { exportSong, exportEachSong } from './songExport.js';
 import { readIgnored, RECENTS_LIMIT, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
 import { seedBrowserCache } from './webSeed.js';
 import { nativePlaceOf, nativeRead as defaultNativeRead, NATIVE_INPUTS_FORMAT } from './libraryReadNative.js';
@@ -939,11 +939,11 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const entries = (await store.list('')).map((e) => ({ path: e.path, size: e.size }));
             return { entries, counts: libraryCounts(entries, [...views.values()]), usage: libraryUsage(entries) };
         },
-        // ---- export (wiring step 6, storage/folderExport.js); null where this device keeps no library or for an unknown song. Nothing is written to the library. ----
-        /** "Export as .mpak" for one path song: { blob, filename, manifest, warnings, counts } (a spec-valid single pack built from the merged view). Throws when the song has no readable score. */
+        // ---- export (songExport.js); null where this device keeps no library or for an unknown song. Nothing is written to the library. ----
+        /** "Export as .mpak" for one path song: { blob, filename, warnings } (a spec-valid single pack built from the merged view). Throws when the song has no readable score. */
         async exportMpak(path, options) {
             const view = on() && store ? views.get(path) : null;
-            return view ? exportSongAsMpak(store, await viewWithSyncs(store, view), options) : null;
+            return view ? exportSong(store, view, { ...options, place: store.libraryPlace }) : null;
         },
         // ---- the song's guitar rig (rig/rigFile.js); null where this device keeps no library or for an unknown song
         async songRig(path) {
@@ -958,10 +958,10 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             else await store.delete(file);
             return { ok: true };
         },
-        /** Bulk export of songs (all, or the `views` given) as packs, each handed to `sink({ name, filename, blob, path })` as it is made (see exportTreeAsMpaks). */
+        /** Bulk export of songs (all, or the `views` given) as packs, each handed to `sink({ name, filename, blob, path })` as it is made (see songExport.js exportEachSong). */
         async exportAll({ sink, onProgress, views: chosen } = {}) {
             if (!on() || !store) return null;
-            return exportTreeAsMpaks(store, chosen ?? this.listSongs(), { sink, onProgress, prepare: (view) => viewWithSyncs(store, view) });
+            return exportEachSong(store, chosen ?? this.listSongs(), { sink, onProgress, place: store.libraryPlace });
         },
         // ---- housekeeping (wiring step 5): Manage files and Needs attention; every call is null where this device keeps no library or before the first refresh ----
         /** What reconcile and the merge last computed, for the housekeeping functions: { reconciled: { roots, unfiled, issues, state }, views }. */
