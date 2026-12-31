@@ -115,8 +115,9 @@ export function mainPart(tracks) {
     let section = '';
     const out = bars.map((bar, i) => {
         if (bar.section !== null) section = bar.section;
-        const playing = maps.filter((_, t) => tracks[t].bars[i]?.notes?.noteBeats).map((map) => map[i]);
+        const playing = maps.filter((_, t) => sounding(tracks[t], i) && !(bar.section !== null && ringingOut(tracks, t, i))).map((map) => map[i]);
         const best = playing.reduce((a, b) => (!a || b.slot > a.slot ? b : a), null);
+        if (best?.slot === RHYTHM && melodyOver(tracks, i)) return { slot: LEAD, why: 'guessed from the notes', section };
         return best ? { slot: best.slot, why: best.why, section } : { slot: null, why: 'nobody playing', section };
     });
     let last = out.find((b) => b.slot !== null)?.slot ?? CLEAN;
@@ -134,6 +135,26 @@ export function mainPart(tracks) {
     }
     smooth(out, bars);
     return out;
+}
+
+const sounding = (track, i) => Boolean(track.bars[i]?.notes?.noteBeats);
+
+/** A last chord left ringing while another guitar comes in: the player has already moved on to the new part. */
+function ringingOut(tracks, t, i) {
+    const own = tracks[t];
+    return own.bars[i].notes.noteBeats === 1 && sounding(own, i - 1) && !sounding(own, i + 1)
+        && tracks.some((other) => sounding(other, i) && !sounding(other, i - 1));
+}
+
+/**
+ * A guitar playing a single-note line high up the neck, an octave or more over another guitar: a melody, though it has
+ * none of a solo's bends or speed. A part called rhythm is not one.
+ */
+function melodyOver(tracks, i) {
+    const playing = tracks.map((t) => ({ name: t.name, notes: t.bars[i]?.notes })).filter((t) => t.notes?.noteBeats);
+    return playing.some(({ name, notes: n }) => !RHYTHM_WORDS.test(name) && gainOfName(name) !== 'clean'
+        && n.singles > 0.85 && n.palmMute <= 0.3 && n.fret >= 10 && n.density >= 1
+        && playing.some((other) => other.notes.pitch <= n.pitch - 12));
 }
 
 /** Guessed runs shorter than a part take the preset before them, unless a section starts there. */
@@ -173,6 +194,7 @@ function statsOfBar(bar) {
     if (!beats.length) return { noteBeats: 0 };
     const notes = beats.flatMap((b) => b.notes);
     const frets = notes.map((n) => n.fret).sort((a, b) => a - b);
+    const pitches = notes.map((n) => n.realValue).sort((a, b) => a - b);
     const share = (list, test) => list.filter(test).length / list.length;
     const mb = bar.masterBar;
     const quarters = (mb?.timeSignatureNumerator || 4) * 4 / (mb?.timeSignatureDenominator || 4);
@@ -181,6 +203,7 @@ function statsOfBar(bar) {
         singles: share(beats, (b) => b.notes.length === 1),
         chords: share(beats, (b) => b.notes.length >= 3),
         fret: frets[Math.floor(frets.length / 2)],
+        pitch: pitches[Math.floor(pitches.length / 2)],
         expression: notes.filter((n) => n.bendType || n.vibrato).length + beats.filter((b) => b.vibrato).length,
         density: beats.length / quarters,
         palmMute: share(notes, (n) => n.isPalmMute),

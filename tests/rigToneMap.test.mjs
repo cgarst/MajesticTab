@@ -56,3 +56,20 @@ test('the main part takes in every guitar: clean alone, rhythm when driven comes
     const lead = track([bar({ section: 'Intro', notes: rest }), bar({ notes: rest }), bar({ section: 'Guitar Solo' }), bar({ notes: rest }), bar({ section: 'Organ Solo', notes: rest })], { name: 'Lead Guitar' });
     assert.deepEqual(mainPart([acoustic, rhythm, lead]).map((b) => b.slot), [CLEAN, RHYTHM, LEAD, LEAD, RHYTHM]);
 });
+
+test('a single-note line high above the other guitar is lead, without bends or speed', () => {
+    const line = { noteBeats: 8, singles: 1, chords: 0, fret: 14, pitch: 66, expression: 0, density: 2, palmMute: 0, letRing: 0 };
+    const under = { ...line, fret: 3, pitch: 43 };
+    const map = (a, b, name = 'Rhythm') => mainPart([track([bar({ notes: a })]), track([bar({ notes: b })], { name })])[0].slot;
+    assert.equal(map(line, under), LEAD);
+    assert.equal(map(line, line, 'Guitar 2'), RHYTHM, 'in unison');
+    assert.equal(mainPart([track([bar({ notes: line })])])[0].slot, RHYTHM, 'on its own');
+});
+
+test('a last chord ringing into a new section does not hold its preset', () => {
+    const rest = { noteBeats: 0 };
+    const ring = { ...chugs, noteBeats: 1 };
+    const guitar = track([bar(), bar({ notes: ring, section: 'III' }), bar({ notes: rest })]);
+    const clean = track([bar({ notes: rest }), bar({ section: 'III' }), bar()], { program: 25 });
+    assert.deepEqual(mainPart([guitar, clean]).map((b) => b.slot), [RHYTHM, CLEAN, CLEAN]);
+});
