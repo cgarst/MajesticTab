@@ -6750,26 +6750,27 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 .rig-modal-body button { border: 0; background: transparent; color: var(--ink); border-radius: var(--r-control); }
 .rig-modal-body button:focus-visible { outline: 2px solid var(--hue); outline-offset: 2px; }
 .rig-modal-body button:disabled { opacity: .35; }
-.rig-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; }
+.rig-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
 .rig-tabs { display: flex; gap: 4px; flex: 1 0 auto; }
 .rig-modal-body .rig-tabs button { min-height: 44px; padding: 0 10px; color: var(--ink2); white-space: nowrap; }
 .rig-modal-body .rig-tabs button[aria-selected="true"] { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
-.rig-power { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 12px; margin-left: auto; }
+.rig-power { display: inline-flex; align-items: center; gap: 10px; }
+.tools-shell .tool-stage-header:has(.rig-power) { align-items: center; }
+.tools-shell .tool-stage-extra:has(.rig-power) { margin-left: auto; }
 .rig-volume { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; color: var(--ink2); font-size: 14px; }
 .rig-volume .form-range { width: 120px; }
-.rig-power > .rig-status:first-child { margin-left: auto; }
 /* style.css gives every range thumb a ring and a glow */
 .rig-volume input[type=range]::-webkit-slider-thumb { width: 18px; height: 18px; margin-top: -6px; border: 0; box-shadow: none; background: var(--hue); }
 .rig-volume input[type=range]::-webkit-slider-thumb:hover { transform: none; box-shadow: none; }
 .rig-volume input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0; box-shadow: none; background: var(--hue); }
 .rig-volume output { min-width: 52px; color: var(--ink); }
 .rig-status { color: var(--ink2); font-size: 14px; }
-.rig-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.rig-picker { display: flex; flex: 1 1 200px; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
 .rig-picker label { margin: 0 4px 0 0; color: var(--ink2); }
-.rig-picker .form-select, .rig-picker .form-control { flex: 1 1 180px; max-width: 320px; min-height: 44px; }
+.rig-picker .form-select, .rig-picker .form-control { flex: 1 1 120px; max-width: 260px; min-height: 44px; }
 .rig-modal-body .rig-picker .btn { min-height: 44px; }
 /* Lit while the rig is on, like the switch on an amp */
-:is(.rig-modal-body, .guitar-menu) .rig-power-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; font-size: 20px; }
+:is(.rig-modal-body, .guitar-menu, .rig-power) .rig-power-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; font-size: 20px; }
 .rig-note { margin: 4px 0 8px; font-size: 14px; color: var(--ink2); overflow-wrap: anywhere; }
 .rig-picker .rig-note { flex: 1 1 150px; margin: 0; }
 .rig-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
@@ -6784,7 +6785,7 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 
 /* Presets: three cards with the chain in miniature */
 .rig-cards { display: flex; gap: 8px; }
-.rig-modal-body .rig-card { flex: 1 1 0; min-width: 0; min-height: 80px; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; text-align: start; background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.rig-modal-body .rig-card { flex: 1 1 0; min-width: 0; min-height: 58px; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; text-align: start; background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .rig-modal-body .rig-card[aria-pressed="true"] { background: color-mix(in srgb, var(--ink) 13%, transparent); }
 .rig-card-name { font: 700 22px/1.1 var(--font-display); }
 .rig-card[aria-pressed="true"] .rig-card-name::before, .rig-seg[aria-pressed="true"]::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--hue); vertical-align: middle; }
@@ -6793,10 +6794,6 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 .rig-chain i { width: 10px; flex: none; border-radius: 2px; background: var(--pedal); }
 .rig-chain i.is-off { opacity: .35; }
 .rig-chain .rig-chain-amp { width: 22px; background: var(--ink2); }
-.rig-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
-.rig-head h3 { flex: 1 1 150px; margin: 0; font: 700 24px/1.1 var(--font-display); color: var(--ink); }
-
-/* The Add pedal menu */
 .rig-menu-wrap { position: relative; }
 .rig-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; width: min(360px, calc(100vw - 48px)); padding: 8px; border-radius: var(--r-card); background: var(--s3); box-shadow: var(--shadow-float); transform-origin: top right; animation: rig-in var(--dur-base) var(--ease-out); }
 .rig-menu.is-closing { animation: rig-out var(--dur-fast) ease-in forwards; }
@@ -6917,10 +6914,23 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 .rig-mark-item { min-width: 64px; min-height: 40px; padding: 4px 10px; border: 0; border-radius: var(--r-control); background: transparent; color: var(--ink); font: 600 13px system-ui, sans-serif; }
 .rig-mark-item[aria-pressed="true"] { background: var(--s3); }
 .alphaTab-gp-content > div { position: relative; }
-.rig-while { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin: 0 0 12px; }
-.rig-while label:first-child { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ink2); font-size: 14px; }
-.rig-while .form-select { width: auto; min-height: 44px; }
-.rig-modal-body .rig-while-reset { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; }
+.rig-top { display: flex; flex-direction: column; gap: 8px; }
+.rig-top.is-wide { flex-direction: row; align-items: stretch; gap: 24px; }
+.rig-top.is-wide .rig-cards { flex: 0 1 520px; }
+.rig-top.is-wide .rig-mix { flex: 1 1 280px; }
+/* What plays along and how loud, on one tone step so that the two read as one control */
+.rig-mix { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px; border-radius: var(--r-card); background: var(--s2); }
+.rig-mix .form-select { flex: 0 1 auto; width: auto; max-width: 45%; min-height: 44px; }
+.rig-mix .rig-volume { flex: 1; min-width: 0; }
+.rig-mix .rig-volume .form-range { flex: 1; width: auto; min-width: 40px; }
+.rig-modal-body .rig-mix-reset { flex: none; width: 44px; height: 44px; padding: 0; }
+/* On a phone it stays in reach above the tab bar while the chain scrolls */
+.rig-mix.is-pinned { position: sticky; bottom: 0; z-index: 6; margin-top: 12px; }
+.rig-stage { position: relative; }
+.rig-foot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 12px; }
+.rig-foot.is-beside { position: absolute; top: 16px; right: 0; z-index: 4; margin: 0; }
+.rig-modal-body .rig-foot .btn { min-height: 44px; }
+.rig-foot:not(.is-beside) .rig-menu { top: auto; bottom: calc(100% + 8px); transform-origin: bottom right; }
 /* NAM Rig heads the Guitar menu as its own section: a tone step down from the panel, the name as a section title */
 .guitar-menu-rig { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 12px; background: var(--s1); border-radius: var(--r-card); }
 .guitar-menu-rig[hidden] { display: none; }
@@ -6939,3 +6949,10 @@ span.rig-mark { pointer-events: none; }
 .lib-place-open { flex: 1; min-width: 0; min-height: 48px; padding: 6px 12px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; background: transparent; border: 0; text-align: left; color: var(--ink); }
 .lib-place-name { max-width: 100%; font-size: 15px; overflow-wrap: anywhere; }
 .lib-place-kind { font-size: 13px; color: var(--ink2); }
+
+/* NAM Rig as a Tools page starts at the top; its dialog's inline display would centre a short screen */
+#rigModal.tool-embedded { align-items: flex-start; }
+#rigModal.tool-embedded .rig-modal-card { flex: 1; min-width: 0; }
+@media (max-width: 576px) { .rig-picker .form-select, .rig-picker .form-control { max-width: none; } }
+/* The Tools page pads for the tab bar, so the pinned bar reaches down into that padding to sit just above the bar */
+@media (max-width: 576px) { #rigModal.tool-embedded .rig-mix.is-pinned { bottom: -48px; } }

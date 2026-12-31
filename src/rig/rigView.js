@@ -70,8 +70,8 @@ function ampHtml(preset, at, running) {
 
 function cardHtml(p, i, active) {
     const chip = (x) => `<i class="rig-pedal--${x.type}${x.on ? '' : ' is-off'}"></i>`;
-    return `<button type="button" class="rig-card" data-select="${i}" data-f="select.${i}" aria-pressed="${i === active}" title="Alt ${i + 1}">
-      <span class="rig-card-name">${esc(p.name)}</span><small>${esc(capture(p))}</small>
+    return `<button type="button" class="rig-card" data-select="${i}" data-f="select.${i}" aria-pressed="${i === active}" title="${esc(capture(p))} (Alt ${i + 1})">
+      <span class="rig-card-name">${esc(p.name)}</span>
       <span class="rig-chain" aria-hidden="true">${p.pre.map(chip).join('')}<i class="rig-chain-amp"></i>${p.post.map(chip).join('')}</span>
     </button>`;
 }
@@ -112,7 +112,7 @@ function rigPicker({ settings, menu, naming, deleting, song, edited }) {
         return `<div class="rig-picker"><p class="rig-note"><span class="${mark}">${esc(song.name)}, ${song.inForce === 'saved' ? 'saved with this song. Changes here stay with the song.' : 'which came with this song.'}</span></p>
           ${moreHtml('rig', menu, 'More rig actions', [files])}${keep}</div>`;
     }
-    return `<div class="rig-picker"><label for="rigChoice" class="${mark}">Rig</label>
+    return `<div class="rig-picker"><label for="rigChoice" class="visually-hidden">Rig</label>
       <select class="form-select" id="rigChoice" data-rig data-f="rig">${settings.rigs.map((r, i) => option(i, r.name, settings.rig)).join('')}</select>
       ${moreHtml('rig', menu, 'More rig actions', [
           [item('new', 'New rig'), item('copy', 'Duplicate'), item('rename', 'Rename')],
@@ -128,15 +128,15 @@ function presetsView({ settings, running, menu, picking, open, width, coarse, na
     const column = layout.kind === 'column';
     const pedals = (where) => p[where].map((item, i) => pedalHtml(item, layout[where][i], where, i, p[where].length, column, open === `${where}.${i}`)).join('');
     const jack = (at, text) => `<span class="rig-jack${at.centred ? ' is-centred' : ''}" style="left:${at.x}px;top:${at.y}px">${text}</span>`;
-    return `
-      ${rigPicker({ settings, menu, naming, deleting, song, edited })}
-      <div class="rig-cards" role="group" aria-label="Presets">${settings.presets.map((x, i) => cardHtml(x, i, settings.active)).join('')}</div>
-      <div class="rig-head"><h3>${esc(p.name)} signal chain</h3>
+    // Beside the amp on a wide board, where there is room; else under the chain
+    const actions = `<div class="rig-foot${layout.kind === 'row' ? ' is-beside' : ''}">${menuHtml({ menu })}
         ${moreHtml('preset', menu, 'More preset actions', [[
             '<button type="button" data-preset-import data-f="presetimport">Import preset</button>',
             '<button type="button" data-preset-export data-f="presetexport">Export preset</button>',
-        ]])}${menuHtml({ menu })}</div>
+        ]])}</div>`;
+    return `
       ${picking ? chooseHtml(picking, p) : ''}
+      <div class="rig-stage">${layout.kind === 'row' ? actions : ''}
       <div class="rig-scroll"><div class="rig-board" style="width:${layout.width}px;height:${layout.height}px">
         <svg width="${layout.width}" height="${layout.height}" aria-hidden="true"><path d="${layout.wire}"/></svg>
         ${jack(layout.jacks.in, 'Guitar')}
@@ -144,7 +144,8 @@ function presetsView({ settings, running, menu, picking, open, width, coarse, na
         ${ampHtml(p, layout.amp, running)}
         ${pedals('post')}
         ${jack(layout.jacks.out, 'Output')}
-      </div></div>`;
+      </div></div>
+      </div>${layout.kind === 'row' ? '' : actions}`;
 }
 
 /** The sounds of an imported file, one row each. */
@@ -313,29 +314,39 @@ const together = ({ background: to, device }, devices) => {
     return !to || to === device.output || (to === 'default' && !device.output);
 };
 
-/** What the app plays while the rig is on, and how loud, with one way back to the defaults for both. */
-function whileOnHtml({ settings, devices, soloName, partsDefault }) {
-    const parts = [['full', 'Full band'], ['backing', 'Backing'], ['solo', soloName]];
-    return `<div class="rig-while">
-      <label>While on, play <select class="form-select" data-part-on data-f="parton">${parts.map(([id, label]) => option(id, label, settings.part)).join('')}</select></label>
-      ${together(settings, devices) ? level('backing', 'Volume', settings.backingDb, -30, 0) : ''}
-      <button type="button" class="btn btn-theme-outline rig-while-reset" data-part-reset data-f="partreset" aria-label="Reset to default" title="Reset to default" ${partsDefault ? 'disabled' : ''}><i class="bi-arrow-counterclockwise" aria-hidden="true"></i></button>
+/** What the app plays while the rig is on, and how loud: one bar, so the slider is plainly that part's. */
+function mixHtml({ settings, devices, soloName, partsDefault }, pinned) {
+    const parts = [['full', 'Full band'], ['backing', 'Backing track'], ['solo', soloName]];
+    const name = parts.find(([id]) => id === settings.part)?.[1] || 'Backing track';
+    return `<div class="rig-mix${pinned ? ' is-pinned' : ''}" role="group" aria-label="While NAM Rig is on">
+      <select class="form-select" data-part-on data-f="parton" aria-label="While on, play">${parts.map(([id, label]) => option(id, label, settings.part)).join('')}</select>
+      ${together(settings, devices) ? level('backing', `<span class="visually-hidden">${esc(name)} volume</span>`, settings.backingDb, -30, 0) : ''}
+      ${partsDefault ? '' : '<button type="button" class="rig-mix-reset" data-part-reset data-f="partreset" aria-label="Reset to default" title="Reset to default"><i class="bi-arrow-counterclockwise" aria-hidden="true"></i></button>'}
     </div>`;
 }
 
+/** The power switch and what is playing, for the screen's title row. */
+export function powerHtml({ running, settings, narrow }) {
+    const status = running ? `On${narrow ? '' : `, playing ${settings.presets[settings.active]?.name || ''}`}` : 'Off';
+    return `<span class="rig-power"><span class="rig-status">${esc(status)}</span>
+      <button type="button" class="btn ${running ? 'btn-theme-primary' : 'btn-theme-outline'} rig-power-btn" data-power aria-pressed="${running}" aria-label="NAM Rig power" title="${running ? 'Turn NAM Rig off' : 'Turn NAM Rig on'}"><i class="bi-power" aria-hidden="true"></i></button></span>`;
+}
+
 export function rigHtml(state) {
-    const { view, running, message, width, settings } = state;
-    const tabs = [['presets', 'Presets'], ['song', 'Automation'], ['sound', 'Audio device']];
-    const status = running ? `On${width < 520 ? '' : `, playing ${settings.presets[settings.active]?.name || ''}`}` : 'Off';
+    const { view, message, width, settings, menu, naming, deleting, song, edited } = state;
+    const tabs = [['presets', 'Rig'], ['song', 'Automation'], ['sound', 'Interface']];
+    const wide = width >= 700, phone = width < 520;
+    const cards = view === 'presets'
+        ? `<div class="rig-cards" role="group" aria-label="Presets">${settings.presets.map((x, i) => cardHtml(x, i, settings.active)).join('')}</div>` : '';
     return `
       <div class="rig-bar">
         <div class="rig-tabs" role="tablist">${tabs.map(([id, label]) => `<button type="button" role="tab" data-view="${id}" data-f="view.${id}" aria-selected="${view === id}">${label}</button>`).join('')}</div>
-        <span class="rig-power"><span class="rig-status">${esc(status)}</span>
-        <button type="button" class="btn ${running ? 'btn-theme-primary' : 'btn-theme-outline'} rig-power-btn" data-power data-f="power" aria-pressed="${running}" aria-label="NAM Rig power" title="${running ? 'Turn NAM Rig off' : 'Turn NAM Rig on'}"><i class="bi-power" aria-hidden="true"></i></button></span>
+        ${view === 'presets' ? rigPicker({ settings, menu, naming, deleting, song, edited }) : ''}
       </div>
-      ${whileOnHtml(state)}
       ${message ? `<p class="rig-note rig-error" role="alert">${esc(message)}</p>` : ''}
       ${state.song.ask ? `<div class="rig-offer"><p class="rig-note">This song comes with the rig ${esc(state.song.offered)}.</p>
         ${[['song', 'Use it'], ['add', 'Add to my rigs'], ['current', 'Keep mine']].map(([id, label]) => `<button type="button" class="btn btn-sm btn-theme-outline" data-answer="${id}" data-f="answer.${id}">${label}</button>`).join('')}</div>` : ''}
-      ${view === 'song' ? songView(state) : view === 'sound' ? soundView(state) : presetsView(state)}`;
+      ${phone ? cards : `<div class="rig-top${wide ? ' is-wide' : ''}">${cards}${mixHtml(state, false)}</div>`}
+      ${view === 'song' ? songView(state) : view === 'sound' ? soundView(state) : presetsView(state)}
+      ${phone ? mixHtml(state, true) : ''}`;
 }

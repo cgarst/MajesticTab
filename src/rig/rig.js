@@ -24,7 +24,7 @@ import { showToast } from '../utils/toast.js';
 import { addRig, chooseRig, isEdited, readRigs, removeRig, renameRig, revertRig, saveRig, storedRig } from './rigs.js';
 import { PEDALS, PRESET_KNOBS } from './pedals.js';
 import { getTabAdaptPref } from '../utils/tabAdapter.js';
-import { isAsio, rigHtml, shown, systemOf, turn, volumeText } from './rigView.js';
+import { isAsio, rigHtml, powerHtml, shown, systemOf, turn, volumeText } from './rigView.js';
 
 const STORE = 'majestictab_rig';
 // The dock's Full band | Backing | Guitars buttons, by part
@@ -761,6 +761,23 @@ function render() {
         parts: view === 'song' && settings.auto ? songParts() : null, naming, deleting });
     body.scrollTop = scroll;
     if (focused) body.querySelector(`[data-f="${focused}"]`)?.focus({ preventScroll: true });
+    renderPower(width < 520);
+}
+
+/** The switch sits in the title row: the dialog's, or the Tools page's (phone and wide have one each). */
+function renderPower(narrow) {
+    const slots = $('rigModal').classList.contains('tool-embedded')
+        ? document.querySelectorAll('.tools-shell .sethead-extra, .tools-shell .tool-stage-extra')
+        : [$('rigModalPower')];
+    const html = powerHtml({ running, settings, narrow });
+    for (const slot of slots) {
+        if (!slot) continue;
+        const focused = slot.contains(document.activeElement);
+        slot.innerHTML = html;
+        const button = slot.querySelector('[data-power]');
+        button.onclick = () => (running ? stop() : start());
+        if (focused) button.focus({ preventScroll: true });
+    }
 }
 
 /** What the screen says about the open tab's rig. */
@@ -869,8 +886,7 @@ function onClick(e) {
         render();
         $('rigModalBody').querySelector(`[data-f="menu.${from}"]`)?.focus({ preventScroll: true });
     }
-    if ('power' in d) { if (running) stop(); else start(); }
-    else if (d.latency) latencyStep(d.latency).catch(failed('The latency check did not run'))
+    if (d.latency) latencyStep(d.latency).catch(failed('The latency check did not run'))
     else if ('rigKeep' in d) saveEdits();
     else if ('partReset' in d) {
         Object.assign(settings, WHILE_ON);
