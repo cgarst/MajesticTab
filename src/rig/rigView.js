@@ -182,7 +182,7 @@ export function rigHtml(state) {
       <div class="rig-bar">
         <div class="rig-tabs" role="tablist">${tabs.map(([id, label]) => `<button type="button" role="tab" data-view="${id}" data-f="view.${id}" aria-selected="${view === id}">${label}</button>`).join('')}</div>
         <span class="rig-power">${level('guitar', 'Guitar', settings.guitarDb, -24, 18)}${together(settings) ? level('backing', 'Backing', settings.backingDb, -30, 0) : ''}<span class="rig-status">${esc(status)}</span>
-        <button type="button" class="btn btn-sm btn-theme-primary px-4" data-power data-f="power">${running ? 'Stop' : 'Start'}</button></span>
+        <button type="button" class="btn ${running ? 'btn-theme-primary' : 'btn-theme-outline'} rig-power-btn" data-power data-f="power" aria-pressed="${running}" aria-label="Guitar rig power" title="${running ? 'Turn the rig off' : 'Turn the rig on'}"><i class="bi-power" aria-hidden="true"></i></button></span>
       </div>
       ${message ? `<p class="rig-note rig-error" role="alert">${esc(message)}</p>` : ''}
       ${view === 'song' ? songView(state) : view === 'sound' ? soundView(state) : presetsView(state)}`;

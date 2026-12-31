@@ -6764,6 +6764,8 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 .rig-volume input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0; box-shadow: none; background: var(--hue); }
 .rig-volume output { min-width: 52px; color: var(--ink); }
 .rig-status { color: var(--ink2); font-size: 14px; }
+/* Lit while the rig is on, like the switch on an amp */
+.rig-modal-body .rig-power-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; font-size: 20px; }
 .rig-note { margin: 4px 0 8px; font-size: 14px; color: var(--ink2); overflow-wrap: anywhere; }
 .rig-error { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); border-radius: var(--r-control); padding: 8px 12px; }
 

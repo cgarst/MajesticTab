@@ -17,7 +17,7 @@
 //! and route changes, and reword the microphone usage string.
 //!
 //! TODO(rig, Android): cpal's AAudio needs API 26 (we default to 24), and exposes neither sharing mode nor input
-//! preset, so it may need a patch or Oboe. Ask for the microphone permission at Start. Latency varies widely by device.
+//! preset, so it may need a patch or Oboe. Ask for the microphone permission at power on. Latency varies widely by device.
 //! Keep the rig off TV.
 
 use std::path::{Path, PathBuf};
@@ -248,7 +248,7 @@ pub fn release(app: &AppHandle) {
 /// Listens to the input for ten seconds with the output off.
 #[tauri::command]
 pub async fn rig_measure(state: State<'_, Rig>) -> Result<Level, String> {
-    let c = control(&state).ok_or("Start the rig first")?;
+    let c = control(&state).ok_or("Turn the rig on first")?;
     c.muted.store(true, Relaxed);
     c.reset_input_peak();
     let _ = tauri::async_runtime::spawn_blocking(|| std::thread::sleep(Duration::from_secs(10))).await;
