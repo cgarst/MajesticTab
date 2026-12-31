@@ -38,7 +38,7 @@ export function isTabTrackColorsEnabled() {
     return getSongPref('trackColors') ?? getDefaultTabTrackColors();
 }
 
-/** The saved default (Settings, Reading). */
+/** The saved default (Settings, Appearance). */
 export function getDefaultTabTrackColors() {
     try {
         return localStorage.getItem(STORAGE_KEY_TAB_COLORS) === 'true';

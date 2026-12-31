@@ -673,7 +673,7 @@ export function initSettingsPage() {
         g.appendChild(finishGrid);
         panes.appearance.appendChild(g);
     }
-    panes.appearance.appendChild(group('Score', makePaperRow()));
+    panes.appearance.appendChild(group('Score', makePaperRow(), makeTrackColorsRow()));
 
     // Reading: how a new tab opens. The defaults modal's own rows live here now, so there is no second Settings
     if (defaultsBtn) {
@@ -720,7 +720,6 @@ export function initSettingsPage() {
             // main.js resets the radios (layouts, strings, sound, practice); the rest of Reading is reset here
             resetBtn.addEventListener('click', () => {
                 setGpNotationMode('tab');
-                setDefaultTabTrackColors(false);
                 setDefaultShowScoreCursor(true);
                 setBarNumbers('line');
                 setBarNumberColor('gray');
@@ -736,7 +735,6 @@ export function initSettingsPage() {
         defaultsModal?.remove();
 
         panes.reading.appendChild(group('Fretboard', makeFretboardRow()));
-        panes.reading.appendChild(group('Tracks', makeTrackColorsRow()));
         panes.reading.appendChild(group('Bar numbers', ...makeBarNumberRows()));
         panes.reading.appendChild(group('While playing', makeTurnCountRow()));
         panes.reading.appendChild(group('Song sections', row('Minimum section size', 'Shorter labeled sections are joined with adjacent parts.',

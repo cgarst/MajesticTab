@@ -915,7 +915,7 @@ globalThis.addEventListener?.(BAR_NUMBERS_EVENT, () => {
     rerenderGpScore(api, container);
 });
 
-// Color by track changed, in View or in Settings, Reading
+// Color by track changed, in View or in Settings, Appearance
 globalThis.addEventListener?.(TAB_COLORS_EVENT, () => {
     const colorSwitch = document.getElementById('tabTrackColorSwitch');
     if (colorSwitch) colorSwitch.checked = isTabTrackColorsEnabled();
