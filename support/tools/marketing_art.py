@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""App Store header and search-result artwork (a big headline and one close-up iPhone, grouped in the middle so any crop keeps it whole), plus the GitHub social preview (devices, made from the real store captures).
+"""App Store header and search-result artwork (a headline and one iPhone inside Apple's art safe area, so the App Store crop keeps them whole), plus the GitHub social preview (devices, made from the real store captures).
 
 Run support/tools/simulator_screenshots.py iphone ipad first: this reads their raw/ captures (the reader on iPhone, the library on
 iPad), puts them in the same flat devices as the screenshots (store_screenshots.device_html) on the same flat Slate Blue frame, with the
@@ -40,6 +40,10 @@ SIZES = {
 }
 NAME, LINE = "MajesticTab", "Every guitar part, together."
 HEADLINE = ("The open source", "guitar tab reader", "for all your devices")  # the art headline, one string per line
+NARROW_HEADLINE = ("The open source", "guitar tab", "reader for all", "your devices")  # the same, for the narrow safe area
+# Apple's art safe area (x, y, width, height) for the universal 16:9 asset and the 3:2 search asset (App Store Connect Help,
+# "Creative assets specifications"). The iPhone search card shows little more than this: 2159x1440 of the 5244x2950 asset.
+SAFE = {(5244, 2950): (1921, 660, 1402, 962), (3840, 2560): (836, 765, 2168, 1030), (1920, 1280): (418, 382.5, 1084, 515)}
 
 
 def data_uri(path):
@@ -151,40 +155,47 @@ def render_github(page, size):
 
 
 def render_simple(page, kind, size):
-    """Header and search-result art: a big two-line headline on the left and one large iPhone on the right, running off the bottom so the
-    tab and its orange playhead fill the glass. No icon or name: the listing shows both right above this art. The App Store shows this
-    at about a quarter of its size in search, so the headline is large and the phone is a close-up, not a whole device. The group sits
-    inside the middle 84% of the width (and no wider than 1.5 times the height) so a tighter crop does not cut it."""
+    """Header and search-result art: a headline on the left and one iPhone on the right, showing the tab and its orange playhead. No icon or name in the search art: the listing shows both right above it. Everything that must be
+    read sits inside Apple's safe area (SAFE), because the App Store crops to about that. The 3840x1646 header has no entry there and
+    keeps the group inside the middle 84% of the width."""
     from PIL import Image
     W, H = size
     iphone = ss.OUT_ROOT / "appstore-ios" / "raw" / "reader.png"
     if not iphone.exists():
         raise SystemExit(f"Missing {iphone}: run support/tools/simulator_screenshots.py iphone first")
     ia = Image.open(iphone)
-    gw = min(W * 0.84, H * 1.5)
-    gx = (W - gw) / 2
-    di = ss.device_layout("iphone", ia.width / ia.height, gw * 0.5, 1.32 * H)
-    px, py = gx + gw - di["total"][0], 0.09 * H
+    safe = SAFE.get(size)
+    if safe:
+        gx, sy, gw, sh = safe
+        di = ss.device_layout("iphone", ia.width / ia.height, gw * 0.37, 1.32 * H)
+        py = sy
+    else:
+        gw = min(W * 0.84, H * 1.5)
+        gx, sy, sh = (W - gw) / 2, 0, H
+        di = ss.device_layout("iphone", ia.width / ia.height, gw * 0.5, 1.32 * H)
+        py = 0.09 * H
+    px = gx + gw - di["total"][0]
     colw = px - gx - gw * 0.04
+    lines = NARROW_HEADLINE if size == (5244, 2950) else HEADLINE
     css = font_faces() + ss.FRAME_CSS % dict(fonts=ss.FONTS_DIR.as_uri(), w=W, h=H, m=0, top=0, ptop=0, hs=0, ps=0)
     if kind == "header":
         # The wordmark (as the About screen sets it: Barlow Condensed 700, "Tab" in ink2; no icon, the listing shows it) with the headline as its subtitle.
-        name_px = min(colw / 4.15, H * 0.19)
-        sub_px = min(colw / (0.5 * max(map(len, HEADLINE))), name_px * 0.4)
+        name_px = min(colw / 4.15, sh * (0.3 if safe else 0.19))
+        sub_px = min(colw / ((0.45 if safe else 0.5) * max(map(len, lines))), name_px * (0.55 if safe else 0.4))
         css += f"""
-        .logo {{ position:absolute; left:{gx}px; top:0; height:{H}px; width:{colw}px; display:flex; flex-direction:column; justify-content:center; gap:{name_px * 0.22}px; }}
+        .logo {{ position:absolute; left:{gx}px; top:{sy}px; height:{sh}px; width:{colw}px; display:flex; flex-direction:column; justify-content:center; gap:{name_px * 0.22}px; }}
         .name {{ white-space:nowrap; font:700 {name_px}px/1 'Barlow Condensed','Arial Narrow',sans-serif; letter-spacing:-0.01em; }}
         .name b {{ font-weight:700; color:var(--ink2); }}  /* the About screen's wordmark (.about-wordmark in src/design.css) */
         .sub {{ font-size:{sub_px}px; line-height:1.25; color:var(--ink2); }}
         """
-        text = f"<div class=logo><div class=name>Majestic<b>Tab</b></div><div class=sub>{'<br>'.join(HEADLINE)}</div></div>"
+        text = f"<div class=logo><div class=name>Majestic<b>Tab</b></div><div class=sub>{'<br>'.join(lines)}</div></div>"
     else:
-        head_px = min(colw / (0.35 * max(map(len, HEADLINE))), H * 0.16)  # Barlow Condensed averages about 0.35 em a letter
+        head_px = min(colw / (0.4 * max(map(len, lines))), sh / (len(lines) * 0.98))  # Barlow Condensed averages about 0.35 em a letter
         css += f"""
-        .head {{ position:absolute; left:{gx}px; top:0; height:{H}px; width:{colw}px; display:flex; align-items:center;
+        .head {{ position:absolute; left:{gx}px; top:{sy}px; height:{sh}px; width:{colw}px; display:flex; align-items:center;
                  font:600 {head_px}px/0.98 'Barlow Condensed','Arial Narrow',sans-serif; letter-spacing:-0.005em; }}
         """
-        text = f"<div class=head><div>{'<br>'.join(HEADLINE)}</div></div>"
+        text = f"<div class=head><div style='white-space:nowrap'>{'<br>'.join(lines)}</div></div>"
     html = (f"<!doctype html><meta charset=utf-8><style>{css}</style>{text}"
             + ss.device_html("iphone", di, px, py, data_uri(iphone)))
     page.set_viewport_size({"width": W, "height": H})

@@ -83,6 +83,9 @@ end
 require "json"
 
 APP_STORE_METADATA = "fastlane/metadata/ios".freeze
+require "digest"
+require "tmpdir"
+
 APP_IDENTIFIER = "net.zathu.majestictab".freeze
 
 def repo_root
@@ -103,6 +106,29 @@ def asc_api_key
     key_content: ENV["ASC_KEY_CONTENT"],
     in_house: false
   )
+end
+
+# The product page header and search result art (support/tools/marketing_art.py) that the version does not already show, as
+# deliver's creative_assets. The universal 16:9 image is the one whose safe area the script lays out for both. Apple copies the
+# placements into each new version, and fastlane cannot delete library images, so each upload is named by its content: art that
+# is already placed is left alone. iOS only: the Mac App Store has no such placements.
+def changed_creative_assets(edit_version, locale: "en-US")
+  loc = edit_version.get_app_store_version_localizations.find { |l| l.locale == locale } or UI.user_error!("No #{locale} localization on the App Store version")
+  placed = Spaceship::ConnectAPI::AppAssetLibraryPlacement.all(app_store_version_localization_id: loc.id, includes: "image")
+  staging = Dir.mktmpdir("creative-assets")
+
+  { "PRODUCT_PAGE_HEADER_ASSET" => "header", "APP_STORE_SEARCH_RESULTS_ASSET" => "search" }.filter_map do |type, kind|
+    source = File.join(repo_root, "support/store/appstore-art/#{kind}-5244x2950.png")
+    name = "#{kind}-#{Digest::SHA256.file(source).hexdigest[0, 12]}.png"
+    if placed.any? { |p| p.placement_type == type && p.image&.file_name == name }
+      UI.message("#{kind} art is unchanged")
+      next
+    end
+
+    path = File.join(staging, name)
+    FileUtils.cp(source, path)
+    { locale: locale, path: path, placement_type: type, placement_group: "DEFAULT_PROFILE" }
+  end
 end
 
 # Copy the listed folders' framed screenshots (not raw/) into one folder per locale, which is the layout deliver reads. It picks the
@@ -292,7 +318,11 @@ def submit_app_store_release(deliver_platform:, notes_platform:, options: {})
     en_loc.update(attributes: loc_attrs)
   end
 
+  creative_assets = deliver_platform == "ios" ? changed_creative_assets(edit_version) : []
+  art_options = creative_assets.empty? ? {} : { creative_assets: creative_assets, overwrite_creative_assets: true }
+
   deliver(
+    **art_options,
     api_key: key,
     app_identifier: APP_IDENTIFIER,
     platform: deliver_platform,
