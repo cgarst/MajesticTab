@@ -27,6 +27,12 @@
 </ol>
 <p>The app restarts with the server's library. The first read of a large library takes several minutes. To go back, select <strong>Use a folder on this device</strong>.</p>
 
+<h2>Connect with a link</h2>
+<p>To set up another device without typing, make a link that holds the address and the key, and open it on that device:</p>
+<p><code>majestictab://connect-library?url=ADDRESS&amp;key=KEY</code></p>
+<p>Replace <code>ADDRESS</code> and <code>KEY</code> with your own, both URL-encoded. If the server allows reading without a key, you can leave out <code>&amp;key=KEY</code>. The app asks before it connects, and then restarts with the server's library. It stays your library until you choose another one.</p>
+<note>The link holds your key. Share it as carefully as the key.</note>
+
 <h2>Make it read-only</h2>
 <p>Set <code>READ_ONLY</code> at the top of the script, and then deploy a new version.</p>
 <ul>

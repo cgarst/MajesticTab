@@ -921,6 +921,10 @@ async function handleAppOpenUrl(rawUrl) {
     }
     if (parsed.protocol !== 'majestictab:') return false;
 
+    // before the bare `url` parameter below, which opens a tab
+    const { connectLibraryFromLink } = await import('./libraryLink.js');
+    if (await connectLibraryFromLink(parsed.href)) return true;
+
     const { addSearchProviderFromDeepLink } = await import('./webSearch.js');
     if (addSearchProviderFromDeepLink(parsed)) {
         return true;
