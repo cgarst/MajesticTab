@@ -11,9 +11,6 @@ import { phonePlatform } from './phoneLibraryFolder.js';
 
 export const LIBRARY_SERVER_KEY = 'majestictab_library_server';
 
-// The app's own request function has no cross-origin limits; the page's is used where there is none
-const send = (...args) => (globalThis.window?.__TAURI__?.http?.fetch || globalThis.fetch)(...args);
-
 /** { url, key, label } of the server this device uses, or null. */
 export function libraryServer() {
     try {
@@ -25,13 +22,13 @@ export function libraryServer() {
 export const forgetLibraryServer = () => globalThis.localStorage.removeItem(LIBRARY_SERVER_KEY);
 
 /** Checks that the server answers at `url` and takes `key`, then keeps them. Throws with the reason, keeping nothing. */
-export async function connectLibraryServer({ url, key }, { fetch = send } = {}) {
+export async function connectLibraryServer({ url, key }, { tauri } = {}) {
     const address = String(url || '').trim(), secret = String(key || '').trim();
     let protocol = '';
     try { protocol = new URL(address).protocol; } catch { /* said below */ }
     if (protocol !== 'https:') throw new Error('The server address must be a full address that starts with https');
     if (!secret) throw new Error('The key is needed');
-    const store = createHttpLibraryStore({ url: address, key: secret, fetch });
+    const store = createHttpLibraryStore({ url: address, key: secret, tauri });
     await store.open();
     globalThis.localStorage.setItem(LIBRARY_SERVER_KEY, JSON.stringify({ url: address, key: secret, label: store.label }));
     return store.label;
@@ -88,12 +85,11 @@ function wakeOnReturn(store) {
     stopWaking = () => page.removeEventListener('visibilitychange', onChange);
 }
 
-// On phones and tablets a song's files are downloaded by the app (server_fetch.rs), as iOS may suspend the page once the app is left: all
+// On phones and tablets a song's files are downloaded by the app (server_fetch_commands.rs), as iOS may suspend the page once the app is left: all
 // of them are asked for at once, and the page takes each one over when it can
 function fetchSongNatively(store, saved, invoke) {
     return (path, title, onProgress) => store.fetchAhead(`${path}/`, async ({ dir, files }) => {
-        const { parallelReads, readBytes } = await store.limits();
-        await invoke('server_fetch', { url: saved.url, key: saved.key, dir, title: title || '', parallel: parallelReads || 1, piece: Math.min(readBytes, 4 * 1048576), files });
+        await invoke('server_fetch', { url: saved.url, key: saved.key, dir, title: title || '', files });
         return (name, onBytes) => {
             const channel = new globalThis.window.__TAURI__.core.Channel();
             channel.onmessage = onBytes;
@@ -103,8 +99,8 @@ function fetchSongNatively(store, saved, invoke) {
 }
 
 /** The store the folder library opens for the server `saved`. */
-export function libraryServerStore(saved, { fetch = send } = {}) {
-    const store = createHttpLibraryStore({ url: saved.url, key: saved.key, fetch });
+export function libraryServerStore(saved, { tauri } = {}) {
+    const store = createHttpLibraryStore({ url: saved.url, key: saved.key, tauri });
     const local = async () => {
         const tauri = globalThis.window.__TAURI__;
         const cache = String(await tauri.path.appCacheDir()).replace(/[\\/]+$/, '');

@@ -9,6 +9,7 @@
 /build/tauri/src-tauri/target/
 /build/tauri/target/
 /build/tauri/library-read/target/
+/build/tauri/src-tauri/library-server/target/
 /build/tauri/flatpak/manifest.local.yml
 /build/tauri/plugins/*/target/
 /build/tauri/plugins/*/.tauri/

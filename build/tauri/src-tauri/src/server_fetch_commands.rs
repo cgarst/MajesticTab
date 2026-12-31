@@ -1,4 +1,4 @@
-//! The page's side of server_fetch.rs on phones and tablets. On the iPhone or iPad it also holds the background task
+//! The page's side of the song downloads (the library-server crate's download.rs) on phones and tablets. On the iPhone or iPad it also holds the background task
 //! (library_task_ios.rs) that keeps the app going while a song's files arrive from a library server; on Android the page asks for
 //! that task itself (src/utils/songLoadHold.js).
 
@@ -11,7 +11,8 @@ use tauri::{AppHandle, Manager};
 
 #[cfg(target_os = "ios")]
 use crate::library_task_ios::{begin_song_task, end_song_task, library_task_progress};
-use crate::server_fetch::{Downloader, Server, Wanted};
+use crate::library_server_commands::{check_url, LIBRARY};
+use library_server::download::{Downloader, Wanted};
 
 /// A song whose files are here sooner than this needs no task (and so shows nothing).
 #[cfg(target_os = "ios")]
@@ -24,11 +25,10 @@ static DOWNLOADS: LazyLock<Arc<Downloader>> = LazyLock::new(Arc::default);
 
 /// Starts downloading `files` into `dir`, a folder of the app's cache, and returns at once.
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
-pub async fn server_fetch(app: AppHandle, url: String, key: String, dir: String, title: Option<String>, parallel: usize, piece: u64, files: Vec<Wanted>) -> Result<(), String> {
+pub async fn server_fetch(app: AppHandle, url: String, key: String, dir: String, title: Option<String>, files: Vec<Wanted>) -> Result<(), String> {
     let dir = PathBuf::from(dir);
     let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
-    if !url.starts_with("https:") || !dir.starts_with(&cache) || dir.components().any(|c| c == Component::ParentDir) {
+    if check_url(&url).is_err() || !dir.starts_with(&cache) || dir.components().any(|c| c == Component::ParentDir) {
         return Err("That download is not allowed.".into());
     }
     if files.iter().any(|f| f.name.is_empty() || !f.name.bytes().all(|b| b.is_ascii_hexdigit())) {
@@ -37,7 +37,7 @@ pub async fn server_fetch(app: AppHandle, url: String, key: String, dir: String,
     sweep(&dir);
     #[cfg(target_os = "ios")]
     let (names, total): (Vec<String>, u64) = (files.iter().map(|f| f.name.clone()).collect(), files.iter().map(|f| f.size).sum());
-    DOWNLOADS.add(Server { url, key }, dir, files, parallel.min(16), piece)?;
+    DOWNLOADS.add(LIBRARY.client(&url, &key), dir, files).await.map_err(|e| e.message)?;
     #[cfg(target_os = "ios")]
     tauri::async_runtime::spawn(hold(app, names, total, title.unwrap_or_default()));
     #[cfg(not(target_os = "ios"))]

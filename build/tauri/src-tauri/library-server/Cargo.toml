@@ -1,0 +1,32 @@
+[package]
+name = "library-server"
+version = "0.0.0"
+description = "The client of the MajesticTab Library Protocol: a library on a server the person hosts"
+authors = ["Zathu Software"]
+publish = false
+license = "MPL-2.0"
+edition = "2021"
+
+# Deliberately no tauri dependency: `cargo test` runs anywhere. src-tauri wraps this in commands. Inside src-tauri for the
+# same reason as separator (build/AGENTS.md)
+[lib]
+name = "library_server"
+
+[[bin]]
+name = "library-server-cli"
+path = "src/bin/cli.rs"
+
+[dependencies]
+# The same version and features as tauri-plugin-http, which the app already builds: it brings its own certificate roots (the
+# system's verifier is never set up on Android)
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "charset", "system-proxy"] }
+tokio = { version = "1.54.0", features = ["rt-multi-thread", "sync", "time", "macros"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+bytes = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.0", features = ["net", "io-util"] }

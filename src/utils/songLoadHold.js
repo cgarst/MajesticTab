@@ -5,7 +5,7 @@
 // between them: Android does not let a new one start once the app is in the background.
 // iOS may suspend the page in the background, so there the download is not left to these reads: fetchSongFiles has the app ask for all of the
 // song's files at once, and the native side waits for them under its own task (song_fetch_ios.rs), or, from a library server,
-// downloads them itself (server_fetch.rs; on Android too, under the task held here until the last file is in).
+// downloads them itself (server_fetch_commands.rs; on Android too, under the task held here until the last file is in).
 import { startBackgroundTask } from './backgroundTask.js';
 import { isIOSDevice } from './iosAudioUnlock.js';
 

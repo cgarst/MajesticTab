@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createFakeServer, KEY, URL_ } from './storage/fakeAppsScript.mjs';
-import { createHttpLibraryStore } from '../src/storage/httpLibraryStore.js';
+import { createServerStore } from './storage/nativeServerHarness.mjs';
 import { withKnownFiles } from '../src/storage/knownFiles.js';
 import { withMediaCache } from '../src/storage/mediaCache.js';
 
@@ -23,7 +23,7 @@ async function setup() {
     const ops = [];
     const fetch = (url, options) => { if (url === URL_) ops.push(JSON.parse(options.body).op); return server.fetch(url, options); };
     const open = async () => {
-        const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch, wait: async () => {} });
+        const store = createServerStore({ key: KEY, fetch });
         await store.open();
         return store;
     };

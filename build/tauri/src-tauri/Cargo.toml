@@ -52,6 +52,9 @@ library-read = { path = "../library-read" }
 # The web server of Remote access, Cast to a TV, the listing it shares with the app and the search provider client; a Tauri-free crate that
 # build/tauri/server builds too. Inside src-tauri for the same reason as separator (build/AGENTS.md)
 web-core = { path = "web-core" }
+# The client of a library on a server the person hosts; a Tauri-free crate that the node tests drive. Inside src-tauri for
+# the same reason as separator (build/AGENTS.md)
+library-server = { path = "library-server" }
 
 # Folder chooser for local incremental backups; phones have no usable folder picker
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]

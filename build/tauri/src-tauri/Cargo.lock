@@ -2757,6 +2757,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "library-server"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "flate2",
+ "futures-util",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "libredox"
 version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2876,6 +2890,7 @@ dependencies = [
  "futures-util",
  "jni 0.21.1",
  "library-read",
+ "library-server",
  "local-ip-address",
  "mdns-sd",
  "objc2",

@@ -1,29 +1,24 @@
-//! Downloads the files of a song from a library server (src/storage/httpLibraryStore.js, the MajesticTab Library Protocol) outside
-//! the page: iOS may suspend it once the app is left, and Android need not have it in the loop. The page names every file at once; each arrives whole in a folder of the
-//! media cache, where the page takes it over (src/storage/mediaCache.js). Nothing here is for one system, so it is tested on any Unix;
-//! the commands, and iOS's background task, are server_fetch_commands.rs.
+//! Downloads the files of a song from the server outside the page: iOS may suspend it once the app is left, and Android need not
+//! have it in the loop. The page names every file at once; each arrives whole in a folder of the media cache, where the page
+//! takes it over (src/storage/mediaCache.js). The app's commands, and iOS's background task, are src-tauri's
+//! library_server_commands.rs and server_fetch_commands.rs.
 
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
-use std::os::unix::fs::FileExt;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use serde::Deserialize;
-use serde_json::{json, Value};
-// The app's usual client checks certificates through Android's own verifier, which the app never sets up; the one behind the page's
-// requests (tauri-plugin-http) brings its roots with it
-#[cfg(target_os = "android")]
-use tauri_plugin_http::reqwest;
+use serde_json::{json, Map, Value};
 use tokio::sync::watch;
 
-pub struct Server {
-    pub url: String,
-    pub key: String,
-}
+use crate::client::{Call, READ_PIECE};
+use crate::{Client, Error};
 
 #[derive(Deserialize)]
 pub struct Wanted {
@@ -41,10 +36,10 @@ struct State {
 }
 
 struct Job {
-    server: Arc<Server>,
+    client: Arc<Client>,
     dir: PathBuf,
     wanted: Wanted,
-    file: File,
+    file: Mutex<File>,
     pieces_left: AtomicUsize,
     failed: AtomicBool,
     state: watch::Sender<State>,
@@ -62,6 +57,12 @@ impl Job {
             let _ = std::fs::remove_file(self.part());
         }
         self.state.send_modify(|s| s.done = Some(ok));
+    }
+
+    fn write_at(&self, data: &[u8], offset: u64) -> std::io::Result<()> {
+        let mut file = self.file.lock().unwrap();
+        file.seek(SeekFrom::Start(offset))?;
+        file.write_all(data)
     }
 }
 
@@ -84,12 +85,12 @@ pub struct Downloader {
 }
 
 impl Downloader {
-    /// Queues `files` ahead of what is still waiting (the song opened last is the one wanted) and returns at once. Call on the
-    /// async runtime. `parallel` and `piece` are the server's limits.
-    pub fn add(self: &Arc<Self>, server: Server, dir: PathBuf, files: Vec<Wanted>, parallel: usize, piece: u64) -> Result<(), String> {
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let server = Arc::new(server);
-        let piece = piece.max(1);
+    /// Queues `files` ahead of what is still waiting (the song opened last is the one wanted) and returns once they are
+    /// queued. Call on the async runtime.
+    pub async fn add(self: &Arc<Self>, client: Arc<Client>, dir: PathBuf, files: Vec<Wanted>) -> Result<(), Error> {
+        let limits = client.limits().await?;
+        let (parallel, piece) = (limits.parallel_reads.clamp(1, 16), limits.read_bytes.min(READ_PIECE));
+        std::fs::create_dir_all(&dir).map_err(|e| Error::new(e.to_string()))?;
         let mut queue = self.queue.lock().unwrap();
         let mut pieces = Vec::new();
         for wanted in files {
@@ -103,13 +104,12 @@ impl Downloader {
                 state.send_modify(|s| *s = State { got: wanted.size, done: Some(true) });
                 continue;
             }
-            let part = dir.join(format!("{}.part", wanted.name));
-            let Ok(file) = File::create(part) else {
+            let Ok(file) = File::create(dir.join(format!("{}.part", wanted.name))) else {
                 state.send_modify(|s| s.done = Some(false));
                 continue;
             };
             let count = wanted.size.div_ceil(piece) as usize;
-            let job = Arc::new(Job { server: server.clone(), dir: dir.clone(), wanted, file, pieces_left: AtomicUsize::new(count), failed: AtomicBool::new(false), state });
+            let job = Arc::new(Job { client: client.clone(), dir: dir.clone(), wanted, file: Mutex::new(file), pieces_left: AtomicUsize::new(count), failed: AtomicBool::new(false), state });
             if count == 0 {
                 job.finish(true);
             }
@@ -121,7 +121,7 @@ impl Downloader {
         for one in pieces.into_iter().rev() {
             queue.pieces.push_front(one);
         }
-        while queue.workers < parallel.max(1) && queue.workers < queue.pieces.len() {
+        while queue.workers < parallel && queue.workers < queue.pieces.len() {
             queue.workers += 1;
             tokio::spawn(self.clone().work());
         }
@@ -129,7 +129,6 @@ impl Downloader {
     }
 
     async fn work(self: Arc<Self>) {
-        let client = reqwest::Client::builder().timeout(Duration::from_secs(120)).build().unwrap_or_default();
         loop {
             let next = {
                 let mut queue = self.queue.lock().unwrap();
@@ -143,7 +142,7 @@ impl Downloader {
             if job.failed.load(Ordering::SeqCst) {
                 continue;
             }
-            if !fetch_piece(&client, &job, offset, length).await {
+            if !fetch_piece(&job, offset, length).await {
                 if !job.failed.swap(true, Ordering::SeqCst) {
                     job.finish(false);
                 }
@@ -185,16 +184,21 @@ impl Downloader {
 }
 
 /// Fetches `length` bytes at `offset` into the job's file; the server may answer with fewer, so asks for the rest.
-async fn fetch_piece(client: &reqwest::Client, job: &Job, offset: u64, length: u64) -> bool {
+async fn fetch_piece(job: &Job, offset: u64, length: u64) -> bool {
+    // not patient: a download goes on while the app is left, so it does not wait for it to be in front
+    let how = Call { safe: true, patient: false, timeout: Some(Duration::from_secs(120)) };
     let mut done = 0;
     while done < length {
-        let Some(item) = read(client, &job.server, &job.wanted.path, offset + done, length - done).await else { return false };
+        let ask = json!({ "path": job.wanted.path, "offset": offset + done, "length": length - done });
+        let body = Map::from_iter([("gzip".into(), json!(false)), ("items".into(), Value::Array(vec![ask]))]);
+        let Ok(reply) = job.client.call("read", body, how).await else { return false };
+        let item = &reply["items"][0];
         // changed since the page's list: the page reads it itself
-        if item["version"].as_str() != Some(job.wanted.version.as_str()) {
+        if !item["error"].is_null() || item["version"].as_str() != Some(job.wanted.version.as_str()) {
             return false;
         }
-        let Ok(data) = base64::engine::general_purpose::STANDARD.decode(item["data"].as_str().unwrap_or_default()) else { return false };
-        if data.is_empty() || data.len() as u64 > length - done || job.file.write_all_at(&data, offset + done).is_err() {
+        let Ok(data) = BASE64.decode(item["data"].as_str().unwrap_or_default()) else { return false };
+        if data.is_empty() || data.len() as u64 > length - done || job.write_at(&data, offset + done).is_err() {
             return false;
         }
         done += data.len() as u64;
@@ -203,76 +207,11 @@ async fn fetch_piece(client: &reqwest::Client, job: &Job, offset: u64, length: u
     true
 }
 
-/// One `read` request of one item, asked again after a lost reply or a busy server. None when it cannot be had.
-async fn read(client: &reqwest::Client, server: &Server, path: &str, offset: u64, length: u64) -> Option<Value> {
-    let body = json!({ "v": 1, "key": server.key, "op": "read", "gzip": false, "items": [{ "path": path, "offset": offset, "length": length }] }).to_string();
-    let mut attempt = 0;
-    loop {
-        attempt += 1;
-        let sent = client.post(&server.url).header("Content-Type", "text/plain;charset=utf-8").body(body.clone()).send().await;
-        let reply: Option<Value> = match sent {
-            Ok(response) => response.bytes().await.ok().and_then(|b| serde_json::from_slice(&b).ok()),
-            Err(_) => None,
-        };
-        let wait = match reply {
-            Some(mut reply) if reply["ok"] == true => {
-                let item = reply["items"][0].take();
-                return (item.is_object() && item["error"].is_null()).then_some(item);
-            }
-            Some(reply) if reply["error"]["code"] == "rate_limited" && attempt < 4 => reply["error"]["retryAfter"].as_u64().unwrap_or(5),
-            None if attempt < 3 => attempt,
-            _ => return None,
-        };
-        tokio::time::sleep(Duration::from_secs(wait)).await;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    /// A server holding one file, "a/song.m4a", that answers at most `most` bytes a request.
-    async fn serve(data: Vec<u8>, most: usize) -> String {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move {
-            loop {
-                let (mut socket, _) = listener.accept().await.unwrap();
-                let data = data.clone();
-                tokio::spawn(async move {
-                    let mut request = Vec::new();
-                    let mut buffer = [0u8; 4096];
-                    let body: Value = loop {
-                        let n = socket.read(&mut buffer).await.unwrap();
-                        if n == 0 {
-                            return;
-                        }
-                        request.extend_from_slice(&buffer[..n]);
-                        let text = String::from_utf8_lossy(&request);
-                        if let Some((_, body)) = text.split_once("\r\n\r\n") {
-                            if let Ok(body) = serde_json::from_str(body) {
-                                break body;
-                            }
-                        }
-                    };
-                    let item = &body["items"][0];
-                    let start = item["offset"].as_u64().unwrap() as usize;
-                    let length = (item["length"].as_u64().unwrap() as usize).min(most);
-                    let reply = if item["path"] == "a/song.m4a" {
-                        let part = &data[start..(start + length).min(data.len())];
-                        json!({ "ok": true, "items": [{ "version": "v1", "size": data.len(), "data": base64::engine::general_purpose::STANDARD.encode(part) }] })
-                    } else {
-                        json!({ "ok": true, "items": [{ "error": { "code": "not_found" } }] })
-                    }
-                    .to_string();
-                    let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", reply.len());
-                    socket.write_all(format!("{head}{reply}").as_bytes()).await.unwrap();
-                });
-            }
-        });
-        url
-    }
+    use crate::test_server::serve;
+    use crate::Env;
 
     fn wanted(name: &str, path: &str, version: &str, size: usize) -> Wanted {
         Wanted { name: name.into(), path: path.into(), version: version.into(), size: size as u64 }
@@ -280,13 +219,29 @@ mod tests {
 
     #[tokio::test]
     async fn downloads_in_pieces_and_leaves_nothing_of_a_file_it_cannot_have() {
+        // a server holding one file, "a/song.m4a", that answers at most 700 bytes a request
         let data: Vec<u8> = (0..10_000u32).map(|i| (i % 251) as u8).collect();
-        let url = serve(data.clone(), 700).await;
+        let held = data.clone();
+        let url = serve(move |body| {
+            if body["op"] == "hello" {
+                return json!({ "ok": true, "limits": { "parallelReads": 3, "readBytes": 1500 } });
+            }
+            let item = &body["items"][0];
+            if item["path"] != "a/song.m4a" {
+                return json!({ "ok": true, "items": [{ "error": { "code": "not_found" } }] });
+            }
+            let start = item["offset"].as_u64().unwrap() as usize;
+            let length = (item["length"].as_u64().unwrap() as usize).min(700);
+            let part = &held[start..(start + length).min(held.len())];
+            json!({ "ok": true, "items": [{ "version": "v1", "size": held.len(), "data": BASE64.encode(part) }] })
+        })
+        .await;
         let dir = std::env::temp_dir().join(format!("mt-server-fetch-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let downloader = Arc::new(Downloader::default());
+        let client = Arc::new(Client::new(url, "k", Arc::new(Env::default())));
         let files = vec![wanted("whole", "a/song.m4a", "v1", data.len()), wanted("changed", "a/song.m4a", "v0", data.len()), wanted("gone", "a/other.m4a", "v1", 5)];
-        downloader.add(Server { url, key: "k".into() }, dir.clone(), files, 3, 1500).unwrap();
+        downloader.add(client, dir.clone(), files).await.unwrap();
 
         let mut got = 0;
         assert!(downloader.wait("whole", |n| got = n).await);

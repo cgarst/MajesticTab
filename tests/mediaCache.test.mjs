@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createFakeServer, KEY, URL_ } from './storage/fakeAppsScript.mjs';
-import { createHttpLibraryStore } from '../src/storage/httpLibraryStore.js';
+import { createServerStore } from './storage/nativeServerHarness.mjs';
 import { withMediaCache } from '../src/storage/mediaCache.js';
 
 const MB = 1048576;
@@ -31,7 +31,7 @@ async function setup({ limit, fs = memoryFs() } = {}) {
         try { return await server.fetch(url, options); } finally { if (isRead) running--; }
     };
     const open = async () => {
-        const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch, wait: async () => {} });
+        const store = createServerStore({ key: KEY, fetch });
         await store.open({ create: true });
         const progress = [];
         const cache = withMediaCache(store, { place: async () => ({ fs, root: '/media' }), limit, onProgress: (...p) => progress.push(p) });

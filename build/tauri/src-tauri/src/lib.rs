@@ -37,9 +37,7 @@ mod library_source_saf;
 mod library_task_ios;
 #[cfg(target_os = "ios")]
 mod song_fetch_ios;
-#[cfg(any(target_os = "ios", target_os = "android", all(test, unix)))]
-#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
-mod server_fetch;
+mod library_server_commands;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 mod server_fetch_commands;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -632,6 +630,11 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         web_host::web_host_allow_http,
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         web_host::web_host_require_code,
+        library_server_commands::library_server_call,
+        library_server_commands::library_server_read,
+        library_server_commands::library_server_read_many,
+        library_server_commands::library_server_write,
+        library_server_commands::library_server_presence,
         library_read::library_read,
         library_read::library_read_available,
         library_read::library_read_cancel,
@@ -711,6 +714,11 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         library_task_ios::native_log,
         #[cfg(target_os = "ios")]
         song_fetch_ios::song_fetch,
+        library_server_commands::library_server_call,
+        library_server_commands::library_server_read,
+        library_server_commands::library_server_read_many,
+        library_server_commands::library_server_write,
+        library_server_commands::library_server_presence,
         #[cfg(any(target_os = "ios", target_os = "android"))]
         server_fetch_commands::server_fetch,
         #[cfg(any(target_os = "ios", target_os = "android"))]

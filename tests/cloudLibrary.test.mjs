@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runConformance } from './storage/conformance.mjs';
 import { createFakeServer, KEY, URL_ } from './storage/fakeAppsScript.mjs';
-import { createHttpLibraryStore } from '../src/storage/httpLibraryStore.js';
+import { createServerStore } from './storage/nativeServerHarness.mjs';
 import { ConflictError, BadPathError } from '../src/storage/contract.js';
 import { withMediaCache } from '../src/storage/mediaCache.js';
 import { storeSource } from '../src/storage/packStore.js';
@@ -13,7 +13,7 @@ import { openMpak, zipParts, concatParts, sha256 } from '../src/mpak/core/index.
 const SMALL = { readBytes: 256 * 1024, writeBytes: 512 * 1024, partBytes: 256 * 1024, pageFiles: 3 };
 const setup = async (options) => {
     const server = createFakeServer({ limits: SMALL, ...options });
-    const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch: server.fetch, wait: async () => {} });
+    const store = createServerStore({ key: KEY, fetch: server.fetch });
     await store.open({ create: true });
     return { server, store };
 };
@@ -29,7 +29,7 @@ test('cloud library: a wrong key, version or operation is refused and nothing is
     assert.equal(server.post({ v: 2, key: KEY, op: 'list' }).error.code, 'unsupported');
     assert.equal(server.post({ v: 1, key: KEY, op: 'constructor2' }).error.code, 'unsupported');
     assert.equal(server.post('not json').error.code, 'bad_request');
-    const wrong = createHttpLibraryStore({ url: URL_, key: 'x', fetch: server.fetch });
+    const wrong = createServerStore({ key: 'x', fetch: server.fetch });
     await assert.rejects(() => wrong.open(), /did not accept the key/);
 });
 
@@ -83,7 +83,7 @@ test('cloud library: a replaced file keeps its Drive ID, also after an upload, a
 
 test('cloud library: an upload goes through the server when the direct address cannot be reached', async () => {
     const { server } = await setup();
-    const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch: (url, o) => (url === URL_ ? server.fetch(url, o) : Promise.reject(new Error('blocked'))) });
+    const store = createServerStore({ key: KEY, fetch: (url, o) => (url === URL_ ? server.fetch(url, o) : Promise.reject(new Error('blocked'))) });
     const big = new Uint8Array(900 * 1024).map((_, i) => i % 241);
     await store.write('big.bin', big);
     assert.deepEqual(await store.read('big.bin'), big);
@@ -105,7 +105,7 @@ test('cloud library: every song.json in one call, rereading what changed', async
 test('cloud library: a pack is opened in a few requests, and opened again from the device', async () => {
     const server = createFakeServer({});
     let requests = 0;
-    const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch: (...a) => { if (JSON.parse(a[1].body).op === 'read') requests++; return server.fetch(...a); }, wait: async () => {} });
+    const store = createServerStore({ key: KEY, fetch: (...a) => { if (JSON.parse(a[1].body).op === 'read') requests++; return server.fetch(...a); } });
     await store.open({ create: true });
     const files = new Map();
     const fs = {
@@ -140,4 +140,26 @@ test('cloud library: a pack is opened in a few requests, and opened again from t
     requests = 0;
     await open();
     assert.equal(requests, 0);
+});
+
+test('cloud library: a reply the server packs is unpacked, and an upload goes straight to storage', async () => {
+    const { server } = await setup();
+    let packed = 0, direct = 0;
+    const store = createServerStore({ key: KEY, fetch: async (url, o) => {
+        const out = await server.fetch(url, o);
+        if (url !== URL_) { direct++; return out; }
+        const text = await out.text();
+        if (JSON.parse(text).gz) packed++;
+        return { status: out.status, text: async () => text };
+    } });
+    const long = u8(JSON.stringify({ a: 'é'.repeat(5000) }));
+    await store.write('A/S/song.json', long);
+    assert.deepEqual(await store.read('A/S/song.json'), long);
+    assert.ok(packed > 0);
+    const big = new Uint8Array(900 * 1024).map((_, i) => i % 239);
+    const counts = [];
+    await store.write('A/S/big.bin', big);
+    assert.equal(direct, 1);
+    assert.deepEqual(await store.read('A/S/big.bin', { onBytes: (n) => counts.push(n) }), big);
+    assert.equal(counts.reduce((a, b) => a + b, 0), big.length);
 });

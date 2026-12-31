@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { ensureCli } from './storage/nativeReadHarness.mjs';
 import { createFakeServer, KEY, URL_ } from './storage/fakeAppsScript.mjs';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
-import { createHttpLibraryStore } from '../src/storage/httpLibraryStore.js';
+import { createServerStore } from './storage/nativeServerHarness.mjs';
 import { pin } from '../src/storage/libraryRecords.js';
 import { newSongJson } from '../src/storage/songJson.js';
 import { prepareMirror, savedMirror, savedCopy } from '../src/storage/cloudMirror.js';
@@ -50,7 +50,7 @@ const nodeFs = {
 
 test('a server library is listed from a copy of its JSON files; tabs and audio are not downloaded', async (t) => {
     const server = createFakeServer();
-    const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch: server.fetch, wait: async () => {} });
+    const store = createServerStore({ key: KEY, fetch: server.fetch });
     await store.open({ create: true });
 
     const manifest = { format: 'mpak', version: 1, type: 'song', id: 'p1', title: 'Packed', artist: 'Band', scores: [{ id: 's1', path: 'scores/a.gp5', format: 'gp5', sha256: await sha256(u8('a packed score')) }] };
@@ -79,7 +79,7 @@ test('a server library is listed from a copy of its JSON files; tabs and audio a
     assert.equal(songs.length, 2);
 
     // the next launch lists the library from the copy, with no server
-    const offline = createHttpLibraryStore({ url: URL_, key: KEY, fetch: async () => { throw new Error('offline'); }, wait: async () => {} });
+    const offline = createServerStore({ key: KEY, fetch: async () => { throw new Error('offline'); } });
     Object.assign(offline, { libraryPlace: store.libraryPlace, cacheName: store.cacheName, open: async () => true, savedPlace: () => savedMirror({ fs: nodeFs, root }), deviceCopy: () => savedCopy({ fs: nodeFs, root }) });
     const again = createFolderLibrary({ storage: { getItem: () => null, setItem() {}, removeItem() {} }, ...createFakeIndexedDb(), createStore: () => offline, nativeRead: mirrorRead });
     assert.equal(await again.readSaved(), true);
@@ -118,7 +118,7 @@ test('a server library is listed from a copy of its JSON files; tabs and audio a
 
 test('a book records its PDF fingerprint on the server, and a new device then does not download the book', async (t) => {
     const server = createFakeServer();
-    const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch: server.fetch, wait: async () => {} });
+    const store = createServerStore({ key: KEY, fetch: server.fetch });
     await store.open({ create: true });
     const pdf = u8('%PDF a book'), hash = await sha256(pdf);
     const B = 'Custom Music/Books/Fake';
@@ -151,7 +151,7 @@ test('a book records its PDF fingerprint on the server, and a new device then do
 
 test('a server whose versions are not SHA-256 has its unindexed scores fetched to be hashed', async (t) => {
     const server = createFakeServer();
-    const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch: server.fetch, wait: async () => {} });
+    const store = createServerStore({ key: KEY, fetch: server.fetch });
     await store.open({ create: true });
     store.sha256Versions = async () => false;   // the server script from before
     await store.write('Band/Album/Plain/Plain.gp5', u8('a plain score'));
@@ -171,7 +171,7 @@ test('cloud library: a request that fails after the app was left is asked again 
         if (failures-- > 0) throw new Error('connection lost');
         return server.fetch(...args);
     };
-    const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch, wait: async () => {}, page });
+    const store = createServerStore({ key: KEY, fetch, page });
     await store.open({ create: true });
 
     failures = 3;
@@ -190,7 +190,7 @@ test('cloud library: a request that fails after the app was left is asked again 
 
 test('cloud library: the first read holds one background task from before the listing to the end', async () => {
     const server = createFakeServer({});
-    const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch: server.fetch, wait: async () => {} });
+    const store = createServerStore({ key: KEY, fetch: server.fetch });
     await store.open({ create: true });
     const order = [];
     Object.assign(store, {

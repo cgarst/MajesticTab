@@ -1,5 +1,5 @@
 // MajesticTab cloud library server: the MajesticTab Library Protocol, version 1, over a folder in Google Drive.
-// Setup and deployment: ../README.md. The client is src/storage/httpLibraryStore.js.
+// Setup and deployment: ../README.md. The client is build/tauri/src-tauri/library-server.
 
 const LIBRARY_FOLDER_ID = ''   // the last part of your library folder's address in Drive
 
