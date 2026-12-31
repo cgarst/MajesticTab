@@ -2,7 +2,7 @@
 // The guitar rig's markup: the preset cards, the board (amp head, pedals, cable), the song's parts and the audio device.
 // Strings only; rig.js holds the state and answers the events.
 
-import { PEDALS, PRESET_KNOBS, TUNINGS } from './pedals.js';
+import { PEDALS, PRESET_KNOBS } from './pedals.js';
 import { AMP_HEIGHT, boardLayout } from './boardLayout.js';
 import { SLOTS } from './toneMap.js';
 
@@ -110,7 +110,7 @@ function rigPicker({ settings, naming, deleting, song, edited }) {
       ${button('export', 'Export')}${button('import', 'Import')}</div>`;
 }
 
-function presetsView({ settings, running, menu, open, width, coarse, naming, deleting, song, edited }) {
+function presetsView({ settings, running, menu, picking, open, width, coarse, naming, deleting, song, edited }) {
     const p = settings.presets[settings.active];
     const counts = (list) => list.map((x) => PEDALS[x.type].knobs.length);
     const layout = boardLayout({ width, pre: counts(p.pre), post: counts(p.post), open: openAt(open), coarse });
@@ -121,7 +121,9 @@ function presetsView({ settings, running, menu, open, width, coarse, naming, del
       ${rigPicker({ settings, naming, deleting, song, edited })}
       <div class="rig-cards" role="group" aria-label="Presets">${settings.presets.map((x, i) => cardHtml(x, i, settings.active)).join('')}</div>
       <div class="rig-head"><h3>${esc(p.name)} signal chain</h3>
+        <button type="button" class="btn btn-sm btn-theme-outline" data-preset-import data-f="presetimport">Import preset</button>
         <button type="button" class="btn btn-sm btn-theme-outline" data-preset-export data-f="presetexport">Export preset</button>${menuHtml({ menu })}</div>
+      ${picking ? chooseHtml(picking, p) : ''}
       <div class="rig-scroll"><div class="rig-board" style="width:${layout.width}px;height:${layout.height}px">
         <svg width="${layout.width}" height="${layout.height}" aria-hidden="true"><path d="${layout.wire}"/></svg>
         ${jack(layout.jacks.in, 'Guitar')}
@@ -130,6 +132,14 @@ function presetsView({ settings, running, menu, open, width, coarse, naming, del
         ${pedals('post')}
         ${jack(layout.jacks.out, 'Output')}
       </div></div>`;
+}
+
+/** The sounds of an imported file, one row each. */
+function chooseHtml({ sounds }, preset) {
+    const rows = sounds.map(({ rig, tone }, i) => `<button type="button" class="rig-choice" data-take="${i}" data-f="take.${i}"><b>${esc(tone.name || tone.role || `Preset ${i + 1}`)}</b>
+      <small>${esc([rig, tone.role].filter(Boolean).join(' · '))}</small></button>`).join('');
+    return `<div class="rig-choose" role="group" aria-label="Presets in the file"><p class="rig-note">Choose the preset to put in place of ${esc(preset.name)}.</p>
+      ${rows}<div class="rig-actions"><button type="button" class="btn btn-sm btn-theme-outline" data-take-cancel data-f="takecancel">Cancel</button></div></div>`;
 }
 
 const switchHtml = (data, label, on) => `<label class="rig-row"><span>${label}</span>
@@ -151,7 +161,7 @@ function songRigHtml({ settings, song }) {
 }
 
 /** `parts` is null with no guitar tab open, else `{ ranges, fixed }`. */
-function songView({ settings, parts, tuningNote, width, song }) {
+function songView({ settings, parts, width, song }) {
     const name = (slot) => settings.presets[slot]?.name || SLOTS[slot];
     const title = (r) => r.section || (r.from === r.to ? `Bar ${r.from}` : `Bars ${r.from} to ${r.to}`);
     const detail = (r) => [r.section && (r.from === r.to ? `Bar ${r.from}` : `Bars ${r.from} to ${r.to}`), r.why].filter(Boolean).join(' · ');
@@ -180,9 +190,6 @@ function songView({ settings, parts, tuningNote, width, song }) {
       ${songRigHtml({ settings, song })}
       ${switchHtml('auto', 'Switch presets with the tab', settings.auto)}
       ${list}
-      <h3 class="rig-heading">Tuning</h3>
-      ${switchHtml('match', "Match the tab's tuning", settings.match)}
-      ${settings.match ? `<label class="rig-row"><span>Your guitar <small id="rigTuningNote">${esc(tuningNote)}</small></span><select class="form-select" data-guitar data-f="guitar">${TUNINGS.map((t) => option(t.id, t.name, settings.guitar)).join('')}</select></label>` : ''}
     </div>`;
 }
 

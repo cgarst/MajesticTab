@@ -2,14 +2,6 @@
 // The pedals, knobs and tunings the guitar rig offers. Pure: no DOM.
 
 // Open strings as MIDI numbers, lowest first
-export const TUNINGS = [
-    { id: 'e', name: 'E standard', notes: [40, 45, 50, 55, 59, 64] },
-    { id: 'eb', name: 'E flat standard', notes: [39, 44, 49, 54, 58, 63] },
-    { id: 'd', name: 'D standard', notes: [38, 43, 48, 53, 57, 62] },
-    { id: 'dropd', name: 'Drop D', notes: [38, 45, 50, 55, 59, 64] },
-    { id: 'b7', name: '7 string, B standard', notes: [35, 40, 45, 50, 55, 59, 64] }
-];
-
 const knob = (key, label, min, max, step, value, unit = '') => ({ key, label, min, max, step, value, unit });
 const mix = (value) => knob('mix', 'Mix', 0, 1, 0.01, value);
 const feedback = knob('feedback', 'Feedback', 0, 0.9, 0.01, 0.35);

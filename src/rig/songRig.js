@@ -7,7 +7,7 @@ import { activePathId, getFolderLibrary } from '../folderLibraryPath.js';
 import { getTabStorageId } from '../utils/sessionOverrides.js';
 import { safeId } from '../looseStorage.js';
 import { sha256 } from '../mpak/core/index.js';
-import { bundleOfPack, bundleOfRig, fromSpecRig, readRigFile, writeRigFile } from './rigFile.js';
+import { bundleOfPack, bundleOfRig, fromSpecRig, fromTone, readRigFile, writeRigFile } from './rigFile.js';
 
 const invoke = (command, args) => window.__TAURI__.core.invoke(command, args);
 
@@ -22,6 +22,15 @@ export async function adopt(bundle, blankFor) {
     const skipped = [];
     const rigs = bundle.rigs.map((spec) => ({ ...fromSpecRig(spec, (p) => names.get(p), blankFor(spec), skipped), tones: spec.tones.length }));
     return { rigs, skipped };
+}
+
+/** One sound from a bundle as a preset of the app's, keeping only its own capture. */
+export async function adoptPreset(bundle, tone, fallbackName) {
+    const path = tone.amp?.path;
+    const bytes = bundle.captures.get(path);
+    const name = bytes && await invoke('rig_capture_write', { name: path.slice(path.lastIndexOf('/') + 1), data: Array.from(bytes) });
+    const skipped = [];
+    return { preset: fromTone(tone, fallbackName, () => name, skipped), skipped };
 }
 
 const pickKey = () => {

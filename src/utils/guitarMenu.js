@@ -50,8 +50,9 @@ function describeFit(file) {
     if (getSongGuitar(file) !== undefined) {
         if (adapt) {
             const t = findAdaptTuning(adapt.tuningName);
+            const shifted = adapt.method === 'sound' ? ', sound shifted' : '';
             const capo = currentScore()?._adaptSummary?.capo;
-            parts.push(`${t?.shortName || adapt.tuningName}${adapt.method === 'capo' && capo ? `, capo ${capo}` : ''}`);
+            parts.push(`${t?.shortName || adapt.tuningName}${adapt.method === 'capo' && capo ? `, capo ${capo}` : ''}${shifted}`);
         } else {
             parts.push('as written');
         }
@@ -132,7 +133,13 @@ export function initGuitarMenu() {
     // Defaults: your usual guitar and the default strings, in Settings, Player. Reset forgets what was saved with this song.
     const foot = makeMenuFoot({ section: 'player', onDefaults: () => close(), onReset: () => resetSong() });
 
-    menu.replaceChildren(head, written, modeSection, strings, adapt, foot.el);
+    // The guitar rig's place, filled by rig/rig.js where there is one. A tab with nothing else to set still has it
+    const rig = document.createElement('div');
+    rig.id = 'guitarRig';
+    rig.className = 'guitar-menu-rig';
+    rig.hidden = true;
+
+    menu.replaceChildren(head, rig, written, modeSection, strings, adapt, foot.el);
 
     // ---- Open, close, placement ----
     const isOpen = () => isShown(menu);
@@ -159,9 +166,11 @@ export function initGuitarMenu() {
     function refresh() {
         const file = window.gpState?.currentFile;
         const score = currentScore();
-        const available = Boolean(score) && (strings.style.display !== 'none' || adapt.style.display !== 'none');
+        const fits = Boolean(score) && (strings.style.display !== 'none' || adapt.style.display !== 'none');
+        const available = fits || !rig.hidden;
         btn.disabled = !available;
         if (!available) { close(); }
+        for (const el of [written, modeSection, foot.el]) el.hidden = !fits;
         $('guitarWrittenFor').textContent = describeWrittenFor(score);
         const currentMode = getInstrumentMode();
         const gRadio = $('guitarMenuModeGuitar');
@@ -181,6 +190,7 @@ export function initGuitarMenu() {
         foot.setResetEnabled(saved);
     }
     document.addEventListener('guitar:overrides-changed', refresh);
+    document.addEventListener('guitar:rig-changed', refresh);
     new MutationObserver(refresh).observe(strings, { attributes: true, attributeFilter: ['style'] });
     new MutationObserver(refresh).observe(adapt, { attributes: true, attributeFilter: ['style'] });
     refresh();

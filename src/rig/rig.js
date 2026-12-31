@@ -10,11 +10,14 @@ import { getTabStorageId } from '../utils/sessionOverrides.js';
 import { safeId } from '../looseStorage.js';
 import { describeTrack, mainPart, ranges } from './toneMap.js';
 import { toneChangesOf, withToneChanges } from './rigFile.js';
+import { syncRigs } from './rigLibrary.js';
+import { getFolderLibrary } from '../folderLibraryPath.js';
 import { clearScoreMarks, drawScoreMarks } from './scoreMarks.js';
-import { adopt, exportRigBytes, findSongRig, readPick, readRigFile, removeSongRig, saveSongRig, scoreHash, songPath, tabKey, writePick } from './songRig.js';
+import { adopt, adoptPreset, exportRigBytes, readCapture, findSongRig, readPick, readRigFile, removeSongRig, saveSongRig, scoreHash, songPath, tabKey, writePick } from './songRig.js';
 import { showToast } from '../utils/toast.js';
 import { addRig, chooseRig, isEdited, readRigs, removeRig, renameRig, revertRig, saveRig, storedRig } from './rigs.js';
-import { PEDALS, PRESET_KNOBS, TUNINGS } from './pedals.js';
+import { PEDALS, PRESET_KNOBS } from './pedals.js';
+import { findAdaptTuning, getTabAdaptPref } from '../utils/tabAdapter.js';
 import { rigHtml, shown, turn, volumeText } from './rigView.js';
 
 const STORE = 'majestictab_rig';
@@ -42,8 +45,6 @@ function defaults() {
         calibration: { input_db: 0 },
         // What plays beside the guitar, and how loud: a mastered track leaves a guitar no room at full level
         ...WHILE_ON,
-        guitar: 'e',
-        match: false,
         auto: true
     };
 }
@@ -72,11 +73,11 @@ let openPedal = null; // 'pre.0': the pedal showing its knobs in the narrow chai
 let menu = false; // the Add pedal menu
 let naming = null; // the name being typed for the chosen rig
 let deleting = false; // Delete was pressed once
+let picking = null; // { bundle, sounds: [{ rig, tone }] }: an imported file with several sounds, one to be chosen
 let drag = null; // a knob being turned: nothing is redrawn under it
 let drawnWidth = 0;
 let devices = { inputs: [], outputs: [] };
 let semitones = 0;
-let tuningNote = '';
 let message = '';
 let calibrating = false;
 // The engine takes about this long to bring the next amp in, so a change is asked for early
@@ -254,12 +255,34 @@ async function importRig(file) {
     showToast(skipped.length ? `Added to your rigs, without ${[...new Set(skipped)].join(', ')}` : `Added ${rigs.map((r) => r.name).join(', ')} to your rigs`, skipped.length ? 'warning' : 'success');
 }
 
-function pickRigFile() {
+/** Puts a sound from a file into the selected preset: heard at once, kept by Save and undone by Reset. */
+async function usePreset(bundle, tone) {
+    picking = null;
+    const slot = settings.active;
+    const { preset, skipped } = await adoptPreset(bundle, tone, settings.presets[slot].name);
+    settings.presets[slot] = preset;
+    openPedal = null;
+    changed();
+    render();
+    showToast(skipped.length ? `Imported ${preset.name}, without ${[...new Set(skipped)].join(', ')}` : `Imported ${preset.name}. Save keeps it.`, skipped.length ? 'warning' : 'success');
+}
+
+async function importPreset(file) {
+    const bundle = await readRigFile(new Uint8Array(await file.arrayBuffer()));
+    const sounds = bundle.rigs.flatMap((spec) => (spec.tones || []).filter(Boolean).map((tone) => ({ rig: spec.name, tone })));
+    if (!sounds.length) throw new Error('the file holds no preset');
+    if (sounds.length === 1) return usePreset(bundle, sounds[0].tone);
+    picking = { bundle, sounds };
+    render();
+    document.querySelector('#rigModalBody [data-take]')?.focus();
+}
+
+function pickRigFile(read = importRig) {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.mrig';
     input.addEventListener('change', () => {
-        if (input.files[0]) importRig(input.files[0]).catch((error) => { message = `Could not import: ${error.message || error}`; render(); });
+        if (input.files[0]) read(input.files[0]).catch(failed('Could not import'));
     });
     input.click();
 }
@@ -270,6 +293,55 @@ function save() {
     const { presets, ...stored } = settings; // they are in `rigs`
     stored.rigs = settings.rigs.map(storedRig);
     try { localStorage.setItem(STORE, JSON.stringify(stored)); } catch { /* storage can be blocked */ }
+    queueLibrary();
+}
+
+// ---- The rigs in the folder library ----------------------------------------
+
+let libraryTimer = 0;
+let libraryRun = Promise.resolve();
+
+/** Brings the library's rigs and this device's into step, once, after a burst of changes. */
+function queueLibrary() {
+    clearTimeout(libraryTimer);
+    libraryTimer = setTimeout(() => {
+        libraryRun = libraryRun.then(syncLibrary).catch((error) => console.warn('[rig] the library\'s rigs could not be read:', error));
+    }, 400);
+}
+
+async function syncLibrary() {
+    const lib = getFolderLibrary();
+    const context = lib?.enabled ? await lib.storeContext() : null;
+    if (!context?.store) return;
+    const factory = defaults().presets;
+    const { changed: newer, removed, known } = await syncRigs(context.store, settings.rigs.map(storedRig), await context.kv.get('rigs') || {}, {
+        toBytes: (rig) => exportRigBytes(rig),
+        fromBytes: async (bytes) => {
+            const bundle = await readRigFile(bytes);
+            return bundle.rigs.length ? (await adopt({ ...bundle, rigs: bundle.rigs.slice(0, 1) }, () => factory)).rigs[0] : null;
+        },
+        isFactory: (rig) => rig.name === 'My rig' && JSON.stringify(rig.presets) === JSON.stringify(factory),
+    });
+    await context.kv.put('rigs', known);
+    if (!newer.length && !removed.length) return;
+    const chosen = settings.rigs[settings.rig].id;
+    for (const { id, name, presets } of newer) {
+        const mine = settings.rigs.find((r) => r.id === id);
+        if (!mine) { settings.rigs.push({ id, name, presets }); saveRig(settings.rigs[settings.rigs.length - 1]); continue; }
+        // Knobs turned and not yet saved stay as they are
+        const turned = isEdited(mine) && mine.presets;
+        Object.assign(mine, { name, presets });
+        saveRig(mine);
+        if (turned) mine.presets = turned;
+    }
+    const left = settings.rigs.filter((r) => !removed.includes(r.id));
+    if (left.length) settings.rigs = left;
+    const at = settings.rigs.findIndex((r) => r.id === chosen);
+    settings.rig = at >= 0 ? at : 0;
+    chooseForTab();
+    save();
+    render();
+    if (running) apply();
 }
 
 function config() {
@@ -287,6 +359,12 @@ async function apply() {
     }
     sync();
     render();
+}
+
+async function start() {
+    await refreshSong();
+    await followTuning().catch(() => {}); // the shift this song asks for, from the first note
+    await apply();
 }
 
 /** Saves, and gives a running rig the change once the knob has stopped moving. */
@@ -420,30 +498,34 @@ function tabTuning() {
     const electric = parts.filter((t) => (t.originalProgram ?? t.playbackInfo?.program) >= 26);
     const main = electric.find((t) => /rhythm/i.test(t.name)) || electric[0] || parts[0];
     const staff = main?.staves.find((s) => !s.isPercussion);
-    const notes = staff?.stringTuning?.tunings?.length ? staff.stringTuning.tunings : staff?.tuning;
+    // The file's own strings, whatever the reader shows
+    const notes = staff?._originalTunings?.length ? staff._originalTunings : staff?.stringTuning?.tunings?.length ? staff.stringTuning.tunings : staff?.tuning;
     return notes?.length >= 6 ? [...notes].reverse() : null;
 }
 
+/**
+ * Guitar's "Shift my sound": the tab stays as written and the guitar in your hands, in the tuning picked there, is
+ * shifted to its tuning. Says how, under the choice.
+ */
 async function followTuning() {
-    const tab = settings.match ? tabTuning() : null;
+    const pref = getTabAdaptPref(window.gpState?.currentFile);
+    const guitar = pref?.method === 'sound' ? findAdaptTuning(pref.tuningName) : null;
+    const tab = guitar ? tabTuning() : null;
     let shift = 0;
-    let note = settings.match ? 'Open a guitar tab' : '';
-    if (tab) {
-        const guitar = TUNINGS.find((t) => t.id === settings.guitar) || TUNINGS[0];
-        const fit = await invoke('rig_fit', { guitar: guitar.notes, tab });
+    let note = '';
+    if (guitar && tab) {
+        const fit = await invoke('rig_fit', { guitar: [...guitar.midi].reverse(), tab });
         shift = fit.semitones;
         const signed = (n) => `${n > 0 ? 'up' : 'down'} ${Math.abs(n)}`;
-        note = shift ? `Shifted ${signed(shift)}` : 'No shift needed';
+        note = shift ? `Your sound is shifted ${signed(shift)}` : 'No shift needed';
         for (const [string, by] of fit.retune) note += ` · retune string ${string} ${signed(by)}`;
+        if (!running) note += ' · turn the rig on to hear it';
     }
     const moved = shift !== semitones;
     semitones = shift;
     if (moved && running) await invoke('rig_transpose', { semitones });
-    if (note !== tuningNote) {
-        tuningNote = note;
-        const el = $('rigTuningNote');
-        if (el) el.textContent = note;
-    }
+    const el = $('adaptSummary');
+    if (guitar && el) el.textContent = note;
 }
 
 /**
@@ -469,11 +551,46 @@ function restorePart() {
 }
 
 /** Keeps the tuning in step with the tab while the rig is on or on screen. */
+/** The rig in the reader's Guitar menu: its switch, what is playing, and the way into the rest of it. */
+function showInGuitar() {
+    $('guitarToggleBtn')?.classList.toggle('has-rig', running);
+    const power = $('guitarRigPower');
+    if (!power) return;
+    power.checked = running;
+    const rig = songInForce() ? song.rig : settings.rigs[settings.rig];
+    const text = `${rig.name} · ${settings.presets[settings.active]?.name || ''}`;
+    if ($('guitarRigNow').textContent !== text) $('guitarRigNow').textContent = text;
+}
+
+function buildGuitarSection() {
+    const section = $('guitarRig');
+    if (!section) return;
+    section.innerHTML = `
+      <label class="guitar-rig-row" for="guitarRigPower"><span class="guitar-menu-label">Rig</span>
+        <span class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" role="switch" id="guitarRigPower"></span></label>
+      <div class="guitar-rig-row"><b id="guitarRigNow"></b><button type="button" class="btn btn-sm btn-theme-outline" id="guitarRigEdit">Edit rig</button></div>`;
+    section.hidden = false;
+    $('guitarRigPower').addEventListener('change', async (e) => {
+        if (!e.target.checked) return stop();
+        await start();
+        // Nothing to play through yet: the rig says what it needs
+        if (!running) { $('guitarToggleBtn').click(); openRigModal(); }
+    });
+    $('guitarToggleBtn').addEventListener('click', sync);
+    $('guitarRigEdit').addEventListener('click', () => { $('guitarToggleBtn').click(); openRigModal(); });
+    $('adaptMethodSoundLabel')?.style.removeProperty('display');
+    // With that choice the tab is not always rewritten, so the switch above it says what both do
+    const fitLabel = document.querySelector('label[for="adaptEnableSwitch"]');
+    if (fitLabel) fitLabel.textContent = 'Fit to my guitar';
+    document.addEventListener('guitar:overrides-changed', () => { followTuning().catch(() => {}); });
+    document.dispatchEvent(new CustomEvent('guitar:rig-changed'));
+}
+
 function sync() {
     refreshSong();
     const open = $('rigModal') && $('rigModal').style.display !== 'none';
     $('rigToggleBtn')?.classList.toggle('rig-on', running);
-    $('toolsToggleBtn')?.classList.toggle('has-rig', running);
+    showInGuitar();
     if (running) followPart(); else if (dockSet) restorePart();
     const label = $('rigStatusLabel');
     if (label) label.textContent = running ? `On · ${settings.presets[settings.active]?.name || ''}` : 'Play through amp captures';
@@ -514,7 +631,7 @@ function render() {
     const width = Math.max(280, drawnWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
     const scroll = body.scrollTop;
     body.innerHTML = rigHtml({
-        view, running, message, menu, open: openPedal, settings, devices, calibrating, tuningNote, width,
+        view, running, message, menu, picking, open: openPedal, settings, devices, calibrating, width,
         coarse: matchMedia('(pointer: coarse)').matches,
         song: songState(), soloName: $('dockSoloBtn')?.textContent.trim() || 'Guitars',
         partsDefault: isDefaultWhileOn(), edited: isEdited(rigNow()),
@@ -582,7 +699,9 @@ function onClick(e) {
     if (!b) return;
     const d = b.dataset;
     if (deleting && !('rigDelete' in d)) { deleting = false; render(); }
-    if ('power' in d) { if (running) stop(); else refreshSong().then(apply); }
+    // Doing anything else drops the choice of an imported preset
+    if (picking && !('take' in d)) { picking = null; render(); }
+    if ('power' in d) { if (running) stop(); else start(); }
     else if ('rigKeep' in d) saveEdits();
     else if ('partReset' in d) {
         Object.assign(settings, WHILE_ON);
@@ -596,6 +715,9 @@ function onClick(e) {
     else if (d.songRig === 'remove') removeFromSong().catch(failed('Not removed'));
     else if (d.answer) answerSong(d.answer).catch(failed('The song\'s rig could not be used'));
     else if ('rigImport' in d) pickRigFile();
+    else if ('presetImport' in d) pickRigFile(importPreset);
+    else if ('take' in d) usePreset(picking.bundle, picking.sounds[Number(d.take)].tone).catch(failed('Could not import'));
+    else if ('takeCancel' in d) render();
     else if ('rigExport' in d) exportRig().catch(failed('Not exported'));
     else if ('presetExport' in d) exportRig(settings.active).catch(failed('Not exported'));
     else if (d.view) { view = d.view; menu = false; followed = null; render(); }
@@ -776,9 +898,7 @@ function onChange(e) {
         refreshSong(true).then(changed);
         return;
     }
-    if ('match' in d) { settings.match = el.checked; tuningNote = ''; }
-    else if ('auto' in d) settings.auto = el.checked;
-    else if ('guitar' in d) settings.guitar = el.value;
+    if ('auto' in d) settings.auto = el.checked;
     else if ('background' in d) settings.background = el.value;
     else if ('partOn' in d) settings.part = el.value;
     else if (d.device) settings.device = { ...settings.device, [d.device]: d.device === 'buffer' ? Number(el.value) : el.value };
@@ -802,6 +922,7 @@ export async function openRigModal() {
     openPedal = null;
     render();
     sync();
+    queueLibrary();
     try {
         devices = await invoke('rig_devices');
     } catch (error) {
@@ -814,6 +935,7 @@ export function closeRigModal() {
     const modal = $('rigModal');
     if (!modal || modal.style.display === 'none') return;
     menu = false;
+    picking = null;
     modal.style.display = 'none';
     modal.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('modal-open');
@@ -837,6 +959,10 @@ export async function initRig() {
     if (!row) return;
     row.style.display = '';
     for (const id of ['rigControlsRow', 'rigPresetControlsRow']) $(id)?.style.removeProperty('display');
+    buildGuitarSection();
+    queueLibrary();
+    // Another device's changes arrive with the library's own reads
+    window.addEventListener('folderLibrary:reading', (e) => { if (e.detail?.phase === 'done') queueLibrary(); });
     $('rigToggleBtn').addEventListener('click', openRigModal);
     // The tab's library song may be named a moment after its file
     window.addEventListener('majestictab:file-loaded', () => { sync(); setTimeout(sync, 800); });

@@ -425,7 +425,8 @@ function adaptStaff(track, staff, pref, tuning) {
 export function applyScoreAdaptation(score, pref, instrumentMode = getInstrumentMode()) {
     if (!score || !Array.isArray(score.tracks)) return null;
     restoreScoreAdaptation(score, instrumentMode);
-    const tuning = pref?.enabled ? findAdaptTuning(pref.tuningName) : null;
+    // 'sound' leaves the tab as written: the guitar rig shifts the player's sound to it instead (rig/rig.js)
+    const tuning = pref?.enabled && pref.method !== 'sound' ? findAdaptTuning(pref.tuningName) : null;
     if (!tuning) return null;
 
     const total = { notes: 0, remapped: 0, unplayable: 0, harmonics: 0, capo: 0, from: null, to: tuning.midi };
