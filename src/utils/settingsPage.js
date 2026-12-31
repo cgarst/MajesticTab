@@ -793,7 +793,7 @@ export function initSettingsPage() {
     // A browser without its library flag (libraryHere.js) has no Data management pane: nothing below is shown (the flag is set in localStorage)
     const libraryRows = libraryHere();
     // Library files first: what is on this device, where it is kept, and (Android) showing it in the Files app
-    const placeTask = taskRow('libplace', 'Library folder', 'Where this device keeps your library, and moving it to another folder.', 'Open', false, 'Library folder');
+    const placeTask = taskRow('libplace', 'Library folder', 'Where this device keeps your library, and switching to another one.', 'Open', false, 'Library folder');
     libraryPlaceHelp = placeTask[0].querySelector('.st span');
     // Web access has no folder of its own to choose, and deleting everything from a browser would empty the computer's library
     const remote = isWebRemote();

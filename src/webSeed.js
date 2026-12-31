@@ -4,7 +4,7 @@
 // the index once, when it has none, and the recents at every load. Settings are applied before the app starts, by webRemote.js. Nothing goes back.
 
 /** Settings that describe this computer, or point at what a browser does not have. */
-const COMPUTER_ONLY = /^(majestictab_(web_host|library_device_id|library_folder|phone_library_folder|android_library_files|update_channel|split_|last_backup_at|notif_prompted|pending_browser_target)|debugMode$|mt_web)|token|secret/i;
+const COMPUTER_ONLY = /^(majestictab_(web_host|library_device_id|library_folder|library_places|library_server|phone_library_folder|android_library_files|update_channel|split_|last_backup_at|notif_prompted|pending_browser_target)|debugMode$|mt_web)|token|secret/i;
 
 export const RECENTS_LIMIT = 15;
 export const RECENTS_SEEN_KV = 'recentsFromComputer';

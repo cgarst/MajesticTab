@@ -1,13 +1,15 @@
 // libraryPlaceUi.js
 // Settings, Data management, "Library folder" (folder library): where this device keeps the folder library (libraryLocation.js), and moving it.
-//   - In a folder: the folder's path. On the desktop, "Move folder" picks another folder and moves the library there; "Change folder" opens the
-//     library in another folder instead (nothing is copied; the library in the current folder stays where it is).
+//   - The libraries opened before (libraryPlaces.js) are listed; one is open at a time, and the others can be switched to or taken off the list.
+//   - In a folder: the folder's path. On the desktop, "Move folder" picks another folder and moves the library there; "Open another folder"
+//     opens the library in another folder instead (nothing is copied; the library in the current folder stays where it is).
 //   - On a phone: "Choose folder" picks any folder (the Files app on iOS, the system folder picker on Android) so a sync tool can keep it in step, and
 //     "Use the default folder" goes back. Nothing is copied: the library in the folder left stays there. On iOS "Use iCloud Drive" opens the app's own
 //     iCloud Drive folder (no picker); on a Mac it opens that folder as the desktop's library folder.
 // A move copies and checks every file, switches, clears the old place, then reloads the app so the library opens from its new place. It
 // can be cancelled between files (nothing is cleared then), and a second run picks up what was already copied.
 import { getFolderLibrary } from './folderLibraryPath.js';
+import { savedPlaces, activePlaceId, rememberActivePlace, openSavedPlace, forgetPlace, DEFAULT_PLACE_ID } from './libraryPlaces.js';
 
 const el = (tag, cls = '', text = '') => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
 const size = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
@@ -119,12 +121,8 @@ async function render(slot) {
     if (!loc.folderPlaceAvailable()) return;
     const { isWebRemote } = await import('./libraryHere.js');
     const server = await import('./libraryServer.js');
+    if (!isWebRemote()) await rememberActivePlace();
     const connected = !isWebRemote() && server.libraryServer();
-    if (connected) {
-        box.append(el('p', 'conv-lead', `Your library is on a server: ${connected.label || 'your server'}.${connected.readOnly ? ' It is read-only.' : ''}`));
-        box.append(actions(button('Change server', () => serverForm(box, server)), button('Use a folder on this device', () => leaveServer(box, server))));
-        return;
-    }
     // the advanced way, so a quiet link under the folder choices
     const serverLink = () => {
         if (isWebRemote()) return;
@@ -132,23 +130,34 @@ async function render(slot) {
         link.className = 'conv-link';
         box.append(link);
     };
-    box.append(el('p', 'conv-lead', place ? `Your library is in ${describeLibraryPlace(place) || 'the app'}.` : 'Your current library folder could not be read.'));
+    box.append(el('p', 'conv-lead', connected ? `Your library is on a server: ${connected.label || 'your server'}.${connected.readOnly ? ' It is read-only.' : ''}`
+        : place ? `Your library is in ${describeLibraryPlace(place) || 'the app'}.` : 'Your current library folder could not be read.'));
+    const list = () => { if (!isWebRemote() && savedPlaces().length) box.append(placeList(box)); };
     if (isDesktop()) {
         const icloud = await import('./icloudDrive.js');
-        box.append(actions(button('Change folder', () => changeFolder(box, place)), place ? button('Move folder', () => moveFolder(box, place)) : null,
+        list();
+        box.append(actions(button('Open another folder', () => changeFolder(box, place)),
+            connected ? button('Change server', () => serverForm(box, server)) : null,
+            place && !connected ? button('Move folder', () => moveFolder(box, place)) : null,
             icloud.isIcloudDriveSupported() ? button('Use iCloud Drive', () => useIcloudOnDesktop(box, place, icloud)) : null));
-        serverLink();
+        if (!connected) serverLink();
         return;
     }
     const phone = await import('./phoneLibraryFolder.js');
     const platform = phone.phonePlatform();
     if (!platform) return;
-    const choice = await phone.phoneFolderState();
+    const choice = connected ? { kind: 'server' } : await phone.phoneFolderState();
     if (choice.kind === 'lost') box.append(say('error', `The folder ${choice.name || 'you chose'} is not available${choice.reason ? `: ${shortReason(choice.reason)}` : ''}. MajesticTab is using the default folder. Choose the folder again, or keep the default.`));
     else if (place?.chosen) box.append(el('p', 'conv-sub', 'A sync tool can keep this folder in step. MajesticTab reads it again each time you come back to the app.'));
     const icloudNow = choice.kind === 'icloud';
-    box.append(actions(button('Choose folder', () => choosePhoneFolder(box, place, phone)), platform === 'ios' && !icloudNow ? button('Use iCloud Drive', () => choosePhoneFolder(box, place, phone, true)) : null, (place?.chosen || choice.kind === 'lost') ? button('Use the default folder', () => useDefault(box, phone)) : null));
-    serverLink();
+    list();
+    // with a list, the default folder is one of its rows
+    const toDefault = (place?.chosen || choice.kind === 'lost') && !savedPlaces().length;
+    box.append(actions(button('Choose folder', () => choosePhoneFolder(box, place, phone)),
+        platform === 'ios' && !icloudNow ? button('Use iCloud Drive', () => choosePhoneFolder(box, place, phone, true)) : null,
+        connected ? button('Change server', () => serverForm(box, server)) : null,
+        toDefault ? button('Use the default folder', () => useDefault(box, phone)) : null));
+    if (!connected) serverLink();
 }
 
 function field(label, type) {
@@ -188,10 +197,54 @@ function serverForm(box, server) {
     address.input.focus();
 }
 
-function leaveServer(box, server) {
-    server.forgetLibraryServer();
-    box.replaceChildren(say('done', 'MajesticTab restarts with the library on this device.'));
-    restartInLibrary();
+/** What a listed library is called: a folder by where it is, a server by its name. */
+const placeName = (p) => (p.kind === 'server' ? p.label || 'your server'
+    : p.kind === 'folder' ? describeLibraryPlace({ kind: 'folder', root: p.path })
+    : p.kind === 'saf' ? describeLibraryPlace({ kind: 'saf-folder', root: p.name, name: p.name, uri: p.uri })
+    : p.name || 'Folder');
+
+// The libraries to switch between: the default folder and those opened before
+function placeList(box) {
+    const active = activePlaceId();
+    const group = el('div', 'lib-places');
+    group.setAttribute('role', 'list');
+    for (const p of [{ id: DEFAULT_PLACE_ID, kind: 'default' }, ...savedPlaces()]) {
+        const name = p.kind === 'default' ? 'Default folder' : placeName(p);
+        const row = el('div', 'lib-place');
+        row.setAttribute('role', 'listitem');
+        const open = el('button', 'lib-place-open');
+        open.type = 'button';
+        open.append(el('span', 'lib-place-name', name), el('span', 'lib-place-kind', p.id === active ? 'Open now' : p.kind === 'server' ? 'Server' : 'Folder'));
+        if (p.id === active) { row.classList.add('is-active'); open.setAttribute('aria-current', 'true'); open.disabled = true; }
+        else open.addEventListener('click', () => confirmSwitch(box, p, name));
+        row.append(open);
+        if (p.id !== active && p.kind !== 'default') {
+            const forget = button('Remove', () => confirmForget(box, p, name));
+            forget.className = 'conv-link';
+            forget.setAttribute('aria-label', `Remove ${name} from the list`);
+            row.append(forget);
+        }
+        group.append(row);
+    }
+    return group;
+}
+
+function confirmSwitch(box, p, name) {
+    const open = async () => {
+        try { await openSavedPlace(p.id, { phone: !isDesktop() }); } catch (err) {
+            box.replaceChildren(say('error', `${shortReason(err?.message || err)}.`), actions(button('Back', () => render(box.parentElement))));
+            return;
+        }
+        box.replaceChildren(say('done', `MajesticTab restarts with the library in ${name}.`));
+        restartInLibrary();
+    };
+    box.replaceChildren(el('p', 'conv-lead', `Open the library in ${name}?`),
+        actions(button('Cancel', () => render(box.parentElement)), button('Open', open, { primary: true })));
+}
+
+function confirmForget(box, p, name) {
+    box.replaceChildren(el('p', 'conv-lead', `Remove ${name} from the list?`), el('p', 'conv-sub', 'The library itself is not deleted.'),
+        actions(button('Cancel', () => render(box.parentElement)), button('Remove', async () => { await forgetPlace(p.id); render(box.parentElement); }, { primary: true })));
 }
 
 const restartInLibrary = () => setTimeout(() => {
@@ -233,11 +286,11 @@ async function useDefault(box, phone) {
     restartInLibrary();
 }
 
-// Mac: the app's iCloud Drive folder opens as the library folder, the same as a folder chosen with Change folder
+// Mac: the app's iCloud Drive folder opens as the library folder, the same as a folder chosen with Open another folder
 async function useIcloudOnDesktop(box, place, icloud) {
     const root = await icloud.getIcloudDriveRoot().catch(() => null);
     if (!root) { box.replaceChildren(say('error', icloud.ICLOUD_UNAVAILABLE_MESSAGE), actions(button('Back', () => render(box.parentElement)))); return; }
-    if (root === place.root) { box.replaceChildren(say('info', 'The library is in iCloud Drive already.'), actions(button('Back', () => render(box.parentElement)))); return; }
+    if (root === place?.root) { box.replaceChildren(say('info', 'The library is in iCloud Drive already.'), actions(button('Back', () => render(box.parentElement)))); return; }
     await openDesktopFolder(box, place, root);
 }
 
@@ -246,7 +299,7 @@ const pickFolder = (title) => globalThis.window.__TAURI__.dialog?.open?.({ direc
 // Opens the library in another folder: nothing is copied, and the library in the current folder stays there
 async function changeFolder(box, place) {
     const picked = await pickFolder('Choose a library folder to open');
-    if (!picked || picked === place.root) return;
+    if (!picked || picked === place?.root) return;
     await openDesktopFolder(box, place, picked);
 }
 

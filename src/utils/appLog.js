@@ -34,12 +34,12 @@ function describe(value) {
     return String(value);
 }
 
-/** The library server's address, host name and key, which a message may carry in any form. */
+/** The library servers' addresses, host names and keys, which a message may carry in any form. */
 function serverSecrets(storage) {
     try {
-        const saved = JSON.parse(storage.getItem('majestictab_library_server') || 'null');
-        if (!saved) return [];
-        return [saved.url, saved.key, saved.url && new URL(saved.url).host].filter(Boolean);
+        const listed = JSON.parse(storage.getItem('majestictab_library_places') || '[]');
+        const servers = [JSON.parse(storage.getItem('majestictab_library_server') || 'null'), ...listed];
+        return servers.flatMap((s) => (s?.url ? [s.url, s.key, new URL(s.url).host].filter(Boolean) : []));
     } catch { return []; }
 }
 

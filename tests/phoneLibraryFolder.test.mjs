@@ -21,7 +21,10 @@ const fresh = async () => { const m = await import('../src/phoneLibraryFolder.js
 test('ios: restore ok gives a path; lost keeps the default and the record; none is the default', async () => {
     const m = await fresh();
     let reply = { state: 'ok', path: '/p/Lib', name: 'Lib', via: 'plain' };
-    platform('iPhone', async (cmd) => { assert.equal(cmd, 'plugin:ios-folder|restore'); return reply; });
+    platform('iPhone', async (cmd) => {
+        if (cmd === 'plugin:ios-folder|save') return null;   // the folder's own copy of the bookmark
+        assert.equal(cmd, 'plugin:ios-folder|restore'); return reply;
+    });
     assert.deepEqual(await m.phoneFolderState(), { kind: 'path', path: '/p/Lib', name: 'Lib', via: 'plain' });
     m.resetPhoneFolderState(); reply = { state: 'lost', name: 'Lib', reason: 'gone' };
     assert.equal((await m.phoneFolderState()).kind, 'lost');

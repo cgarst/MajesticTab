@@ -12,8 +12,9 @@
 // signed out of the provider) is reported as `lost`; the library opens in the default folder meanwhile, and the choice is kept so it comes back
 // when access does.
 import { createSafFolderStore } from './storage/safFolderStore.js';
+import { PHONE_FOLDER_KEY, rememberActivePlace, savedPlaces, iosFolderId } from './libraryPlaces.js';
 
-export const PHONE_FOLDER_KEY = 'majestictab_phone_library_folder';   // JSON { kind: 'ios' | 'icloud' | 'saf', name, uri? }; absent: the default folder
+export { PHONE_FOLDER_KEY };   // absent: the default folder
 
 const ls = () => { try { return globalThis.localStorage || null; } catch { return null; } };
 const readRecord = () => { try { return JSON.parse(ls()?.getItem(PHONE_FOLDER_KEY) || 'null'); } catch { return null; } };
@@ -71,7 +72,11 @@ async function findState() {
     }
     if (platform === 'ios') {
         const r = await ios('restore');
-        if (r?.state === 'ok') { writeRecord({ kind: 'ios', name: r.name }); return { kind: 'path', path: r.path, name: r.name, via: r.via }; }
+        if (r?.state === 'ok') {
+            writeRecord({ ...readRecord(), kind: 'ios', name: r.name, path: r.path });
+            await rememberActivePlace();   // the bookmark may have been made again
+            return { kind: 'path', path: r.path, name: r.name, via: r.via };
+        }
         if (r?.state === 'lost') return { kind: 'lost', name: r.name || readRecord()?.name || '', reason: r.reason || 'The folder could not be found.' };
         writeRecord(null);
         return { kind: 'none' };
@@ -128,7 +133,6 @@ export async function pickPhoneFolder() {
         const afs = await loadAndroidFs();
         const uri = await afs.showOpenDirPicker({});
         if (!uri) return { cancelled: true };
-        const previous = readRecord();
         // The permission is kept now, since the folder is read to say what is in it; a choice that is not confirmed gives it back
         await afs.persistPickerUriPermission(uri);
         const md = await afs.getMetadata(uri).catch(() => null);
@@ -136,7 +140,7 @@ export async function pickPhoneFolder() {
         const names = rows.map((r) => r.name).filter((n) => n && !n.startsWith('.'));
         return {
             cancelled: false,
-            pick: { kind: 'saf', uri, name: md?.name || 'Chosen folder', previousUri: previous?.kind === 'saf' ? previous.uri : null },
+            pick: { kind: 'saf', uri, name: md?.name || 'Chosen folder' },
             found: { names, empty: names.length === 0, library: names.includes('_library') },
         };
     }
@@ -160,18 +164,19 @@ const sameUri = (a, b) => Boolean(a && b && (a.uri || a) === (b.uri || b));
 
 /** Makes a picked folder the library folder from the next start. The app reloads afterwards (the caller). */
 export async function adoptPhoneFolder(pick) {
+    await rememberActivePlace();   // the library being left, which stays in the list
     if (pick.kind === 'icloud') {
         await ios('forget').catch(() => {});   // a folder chosen in Files before is let go
         writeRecord({ kind: 'icloud', name: pick.name });
     } else if (pick.kind === 'ios') {
         await ios('keep');
-        writeRecord({ kind: 'ios', name: pick.name });
+        writeRecord({ kind: 'ios', name: pick.name, id: iosFolderId(pick.path), path: pick.path });
     } else {
-        const afs = await loadAndroidFs();
-        // The folder it replaces is let go, so the permissions the system allows to an app are not used up by old choices
-        if (pick.previousUri && !sameUri(pick.previousUri, pick.uri)) await afs.releasePersistedPickerUriPermission(pick.previousUri).catch(() => {});
         writeRecord({ kind: 'saf', uri: pick.uri, name: pick.name });
     }
+    // a server would be opened in its stead
+    globalThis.localStorage?.removeItem('majestictab_library_server');
+    await rememberActivePlace();
     resetPhoneFolderState();
 }
 
@@ -181,15 +186,14 @@ export async function abandonPhoneFolder(pick) {
     if (pick.kind === 'ios') { await ios('restore').catch(() => {}); return; }
     const afs = await loadAndroidFs();
     const current = readRecord();
-    if (!(current?.kind === 'saf' && sameUri(current.uri, pick.uri))) await afs.releasePersistedPickerUriPermission(pick.uri).catch(() => {});
+    const kept = (current?.kind === 'saf' && sameUri(current.uri, pick.uri)) || savedPlaces().some((p) => p.kind === 'saf' && sameUri(p.uri, pick.uri));
+    if (!kept) await afs.releasePersistedPickerUriPermission(pick.uri).catch(() => {});
 }
 
 /** Back to the default folder. Nothing is copied or removed: the chosen folder keeps its files. */
 export async function useDefaultPhoneFolder() {
-    const platform = phonePlatform();
-    const saved = readRecord();
-    if (platform === 'ios') await ios('forget').catch(() => {});
-    if (platform === 'android' && saved?.kind === 'saf') (await loadAndroidFs()).releasePersistedPickerUriPermission(saved.uri).catch(() => {});
+    await rememberActivePlace();
+    if (phonePlatform() === 'ios') await ios('forget').catch(() => {});
     writeRecord(null);
     resetPhoneFolderState();
 }

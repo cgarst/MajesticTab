@@ -10,8 +10,9 @@ import { withKnownFiles } from './storage/knownFiles.js';
 import { showBusyToast, updateBusyToast, dismissToast } from './utils/toast.js';
 import { setLoadingNote } from './utils/loadingCard.js';
 import { phonePlatform } from './phoneLibraryFolder.js';
+import { LIBRARY_SERVER_KEY, rememberActivePlace } from './libraryPlaces.js';
 
-export const LIBRARY_SERVER_KEY = 'majestictab_library_server';
+export { LIBRARY_SERVER_KEY };
 
 /** { url, key, label, readOnly } of the server this device uses, or null. `key` is '' where reading needs none. */
 export function libraryServer() {
@@ -23,7 +24,10 @@ export function libraryServer() {
 
 export const forgetLibraryServer = () => globalThis.localStorage.removeItem(LIBRARY_SERVER_KEY);
 
-const keep = (server) => globalThis.localStorage.setItem(LIBRARY_SERVER_KEY, JSON.stringify(server));
+function keep(server) {
+    globalThis.localStorage.setItem(LIBRARY_SERVER_KEY, JSON.stringify(server));
+    rememberActivePlace();
+}
 
 /** Asks the server again whether it takes changes, and keeps the answer. */
 export async function serverAllowsChanges({ tauri } = {}) {
@@ -46,6 +50,7 @@ export async function connectLibraryServer({ url, key }, { tauri } = {}) {
         if (!secret && err?.code === 'unauthorized') throw new Error('This server needs its key');
         throw err;
     }
+    await rememberActivePlace();   // the library being left
     keep({ url: address, key: secret, label: store.label, readOnly: !await store.canWrite() });
     return store.label;
 }

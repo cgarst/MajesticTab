@@ -36,6 +36,32 @@ Denies the choose command without any pre-configured scope.
 <tr>
 <td>
 
+`ios-folder:allow-drop`
+
+</td>
+<td>
+
+Enables the drop command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ios-folder:deny-drop`
+
+</td>
+<td>
+
+Denies the drop command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `ios-folder:allow-export`
 
 </td>
@@ -263,6 +289,58 @@ Enables the restore command without any pre-configured scope.
 <td>
 
 Denies the restore command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ios-folder:allow-save`
+
+</td>
+<td>
+
+Enables the save command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ios-folder:deny-save`
+
+</td>
+<td>
+
+Denies the save command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ios-folder:allow-select`
+
+</td>
+<td>
+
+Enables the select command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ios-folder:deny-select`
+
+</td>
+<td>
+
+Denies the select command without any pre-configured scope.
 
 </td>
 </tr>

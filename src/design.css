@@ -6930,3 +6930,12 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 .adapt-sections { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; color: var(--ink); }
 .adapt-sections[hidden] { display: none; }
 span.rig-mark { pointer-events: none; }
+
+/* Settings, Library folder: the libraries to switch between (libraryPlaceUi.js). Rows, the open one a tone step up */
+.lib-places { display: flex; flex-direction: column; gap: 2px; }
+.lib-place { display: flex; align-items: center; gap: 12px; padding: 0 12px 0 0; border-radius: 8px; }
+.lib-place.is-active { background: var(--s3); }
+@media (hover: hover) { .lib-place:not(.is-active):hover { background: var(--s3); } }
+.lib-place-open { flex: 1; min-width: 0; min-height: 48px; padding: 6px 12px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; background: transparent; border: 0; text-align: left; color: var(--ink); }
+.lib-place-name { max-width: 100%; font-size: 15px; overflow-wrap: anywhere; }
+.lib-place-kind { font-size: 13px; color: var(--ink2); }

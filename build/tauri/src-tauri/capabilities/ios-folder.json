@@ -7,6 +7,9 @@
   "permissions": [
     "ios-folder:allow-pick",
     "ios-folder:allow-keep",
+    "ios-folder:allow-save",
+    "ios-folder:allow-select",
+    "ios-folder:allow-drop",
     "ios-folder:allow-restore",
     "ios-folder:allow-stop",
     "ios-folder:allow-forget",

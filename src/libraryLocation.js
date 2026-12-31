@@ -7,6 +7,7 @@
 // The desktop can move the library to another folder: every file is copied and checked, the device switches, and only then is the old copy cleared.
 // The chosen folder is device-local: never backed up, never synced.
 import { libraryServer, libraryServerStore } from './libraryServer.js';
+import { LIBRARY_FOLDER_KEY, LIBRARY_SERVER_KEY, rememberActivePlace, movedPlace } from './libraryPlaces.js';
 import { createNativeFolderStore } from './storage/folderStore.js';
 import { copyStore, clearStore } from './storage/storeCopy.js';
 import { MOVED_HASHES_KEY } from './storage/songFolderReconcile.js';
@@ -14,7 +15,7 @@ import { shareLibraryFolder } from './androidLibraryFiles.js';
 import { phoneFolderState, safStoreFor, iosCoordination, bindRescanOnResume, rescanLibrary } from './phoneLibraryFolder.js';
 import { isWebRemote } from './libraryHere.js';
 
-export const LIBRARY_FOLDER_KEY = 'majestictab_library_folder';   // the folder chosen on the desktop (empty: the default)
+export { LIBRARY_FOLDER_KEY };
 
 const ls = () => { try { return globalThis.localStorage || null; } catch { return null; } };
 const get = (k) => { try { return ls()?.getItem(k) || null; } catch { return null; } };
@@ -164,7 +165,9 @@ export async function moveLibrary({ from, toFolder, onProgress, shouldStop, deps
     const out = await copyStore(source, target, { onProgress, shouldStop });
     if (!out.ok) return { ...out, root };
     try { await carryCacheRecords(source, target, deps, out.versions); } catch (err) { return { ok: false, root, problem: { path: null, reason: `the library's records could not be carried over (${err?.message || err})` } }; }
+    movedPlace(get(LIBRARY_FOLDER_KEY));
     set(LIBRARY_FOLDER_KEY, toFolder);
+    rememberActivePlace();
     let cleared = 0;
     try { cleared = await clearStore(source); } catch (err) { return { ...out, ok: true, root, cleared, clearFailed: err?.message || String(err) }; }
     try { await source.removeRootIfEmpty?.(); } catch { /* an old folder left behind is harmless: it is no longer used */ }
@@ -172,7 +175,7 @@ export async function moveLibrary({ from, toFolder, onProgress, shouldStop, deps
 }
 
 /**
- * What a folder holds, before the desktop opens it as the library (Change folder): { root, empty, library }. `library` is true when it has the
+ * What a folder holds, before the desktop opens it as the library (Open another folder): { root, empty, library }. `library` is true when it has the
  * library's own `_library` folder. Allows the folder for the app's file access (and makes it when missing). Reads only.
  */
 export async function inspectLibraryFolder(folder) {
@@ -187,5 +190,8 @@ export async function inspectLibraryFolder(folder) {
  * folder stays there as it was. Each folder keeps its own records on this device (its cache), so switching back finds them again.
  */
 export function useLibraryFolder(folder) {
+    rememberActivePlace();
+    set(LIBRARY_SERVER_KEY, null);   // a server would be opened in its stead
     set(LIBRARY_FOLDER_KEY, folder);
+    rememberActivePlace();
 }

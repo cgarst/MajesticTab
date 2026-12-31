@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-drop"
+description = "Enables the drop command without any pre-configured scope."
+commands.allow = ["drop"]
+
+[[permission]]
+identifier = "deny-drop"
+description = "Denies the drop command without any pre-configured scope."
+commands.deny = ["drop"]

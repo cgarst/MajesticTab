@@ -3,6 +3,7 @@
 // the page's databases, caches and settings. A library outside the private space is not touched.
 import { LIBRARY_FOLDER_KEY } from '../libraryLocation.js';
 import { PHONE_FOLDER_KEY } from '../phoneLibraryFolder.js';
+import { LIBRARY_PLACES_KEY, savedPlaces } from '../libraryPlaces.js';
 import { isWebRemote } from '../libraryHere.js';
 
 // Where the library is, when the person chose it: kept, so a library that stays opens again
@@ -24,6 +25,9 @@ export async function eraseDeviceData({ invoke = globalThis.window?.__TAURI__?.c
     for (const { name } of (await factory?.databases?.()) || []) await dropDatabase(factory, name);
     for (const name of (await caches?.keys?.()) || []) await caches.delete(name);
     const kept = KEPT_KEYS.map((k) => [k, storage.getItem(k)]).filter(([, v]) => v !== null);
+    // the folders to switch between are kept with it; servers and their keys go
+    const folders = savedPlaces().filter((p) => p.kind !== 'server');
+    if (folders.length) kept.push([LIBRARY_PLACES_KEY, JSON.stringify(folders)]);
     storage.clear();
     for (const [k, v] of kept) storage.setItem(k, v);
 }

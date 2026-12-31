@@ -13,6 +13,9 @@ import UniformTypeIdentifiers
 //  - keep:    saves the picked folder (its bookmark) as the library folder.
 //  - restore: makes the access match what is saved: at launch it resolves the saved bookmark, refreshes it when stale and starts access; after
 //             a pick the person did not confirm, it puts access back on the saved folder. Says whether that worked.
+//  - save / select / drop: the folders the person can switch between each keep a copy of their bookmarks, under an id the
+//             page gives: save copies the saved folder's, select makes a copy the saved folder (restore then opens it), drop
+//             removes a copy.
 //  - stop / forget: end access (the app is leaving the folder), or also drop the bookmark (back to the default folder).
 //  - choose:  the system's file picker: the chosen files are copied into a folder of the app's cache that the page names. It is how the page
 //             opens files; it has nothing to do with the folder grant either.
@@ -29,6 +32,10 @@ import UniformTypeIdentifiers
 
 struct PathArgs: Decodable {
     let path: String
+}
+
+struct IdArgs: Decodable {
+    let id: String
 }
 
 struct ExportArgs: Decodable {
@@ -214,6 +221,40 @@ public class IosFolderPlugin: Plugin, UIDocumentPickerDelegate {
             UserDefaults.standard.removeObject(forKey: IosFolderPlugin.minimalKey)
         }
         return any
+    }
+
+    // MARK: the folders to switch between
+
+    private var bookmarkKeys: [String] { [IosFolderPlugin.plainKey, IosFolderPlugin.minimalKey, IosFolderPlugin.nameKey] }
+
+    private func copyBookmarks(from: String, to: String) {
+        let defaults = UserDefaults.standard
+        for key in bookmarkKeys {
+            if let value = defaults.object(forKey: key + from) { defaults.set(value, forKey: key + to) } else { defaults.removeObject(forKey: key + to) }
+        }
+    }
+
+    @objc public func save(_ invoke: Invoke) throws {
+        let args = try invoke.parseArgs(IdArgs.self)
+        copyBookmarks(from: "", to: "." + args.id)
+        invoke.resolve()
+    }
+
+    @objc public func select(_ invoke: Invoke) throws {
+        let args = try invoke.parseArgs(IdArgs.self)
+        let defaults = UserDefaults.standard
+        if defaults.data(forKey: IosFolderPlugin.plainKey + "." + args.id) == nil && defaults.data(forKey: IosFolderPlugin.minimalKey + "." + args.id) == nil {
+            invoke.reject("Access to that folder was not kept. Choose it again.")
+            return
+        }
+        copyBookmarks(from: "." + args.id, to: "")
+        invoke.resolve()
+    }
+
+    @objc public func drop(_ invoke: Invoke) throws {
+        let args = try invoke.parseArgs(IdArgs.self)
+        for key in bookmarkKeys { UserDefaults.standard.removeObject(forKey: key + "." + args.id) }
+        invoke.resolve()
     }
 
     // MARK: restore
