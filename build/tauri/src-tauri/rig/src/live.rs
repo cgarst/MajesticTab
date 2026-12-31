@@ -156,12 +156,14 @@ pub fn devices() -> Result<(Vec<Device>, Vec<Device>), String> {
     portable::devices()
 }
 
-/// The system's default output, where an exclusive rig would silence the rest of the app. Empty when there is none, or
-/// where the rig does not take its output over.
+/// The system's default output, which the app plays on: an exclusive rig would silence it there, and on macOS the rig
+/// shares it. Empty when there is none, or where the app's sound can be moved (Linux).
 pub fn default_output() -> String {
     #[cfg(windows)]
     return wasapi::default_output();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return portable::default_output();
+    #[cfg(target_os = "linux")]
     String::new()
 }
 

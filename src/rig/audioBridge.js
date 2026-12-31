@@ -4,7 +4,10 @@
 // caught here rather than in each player: a connection to a context's speakers goes through a bus of this module's,
 // which can be turned from the speakers to the rig.
 //
-// installAudioBridge() must run before any sound is made. setAudioBridge(address) turns it on, with null off.
+// On macOS the rig shares the output and nothing is sent: the same bus only turns the app's sound down.
+//
+// installAudioBridge() must run before any sound is made. setAudioBridge(address) turns the sending on, with null off;
+// setAudioBridgeLevel(gain) sets how loud the sound plays, 1 being as it is.
 
 import { getContext } from '../audioSync/decodedAudioSource.js';
 
@@ -18,6 +21,7 @@ const routed = new WeakSet();         // those already in a context
 const held = new WeakSet();           // contexts the app has suspended itself
 let worker = null;
 let address = null;
+let level = 1;
 
 function busFor(context) {
     let entry = buses.get(context);
@@ -25,6 +29,7 @@ function busFor(context) {
         // Contexts that have closed give up their slots
         for (const old of buses.keys()) if (old.state === 'closed') buses.delete(old);
         entry = { bus: context.createGain(), tap: null, slot: null };
+        entry.bus.gain.value = level;
         native.connect.call(entry.bus, context.destination);
         buses.set(context, entry);
         if (address) attach(context, entry);
@@ -89,7 +94,10 @@ function route(element) {
 }
 
 export function installAudioBridge() {
-    if (native || !window.__TAURI__ || !/Win/i.test(navigator.platform) || !window.AudioContext?.prototype.setSinkId) return;
+    // An iPad also calls itself a Mac, and has touch
+    const mac = /Mac/i.test(navigator.platform) && !navigator.maxTouchPoints;
+    const windows = /Win/i.test(navigator.platform) && !!window.AudioContext?.prototype.setSinkId;
+    if (native || !window.__TAURI__ || !(mac || windows)) return;
     const node = AudioNode.prototype;
     const { createMediaElementSource } = AudioContext.prototype;
     const { play } = HTMLMediaElement.prototype;
@@ -122,7 +130,7 @@ export function installAudioBridge() {
     HTMLMediaElement.prototype.play = function () {
         if (this instanceof HTMLAudioElement) {
             elements.add(this);
-            if (address) route(this);
+            if (address || level !== 1) route(this);
         }
         return play.call(this);
     };
@@ -136,6 +144,13 @@ export function prepareAudioBridge() {
         if (element.getAttribute('src')) route(element);
         else elements.delete(element);
     }
+}
+
+export function setAudioBridgeLevel(next) {
+    if (!native || next === level) return;
+    level = next;
+    if (level !== 1) prepareAudioBridge();
+    for (const [context, { bus }] of buses) if (context.state !== 'closed') bus.gain.value = level;
 }
 
 export function setAudioBridge(next) {

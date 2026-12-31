@@ -1,8 +1,8 @@
 // rig.js
-// The guitar rig (the native app on Linux): live guitar through amp captures and pedals. The audio runs in Rust
+// The guitar rig (the native app on Linux, Windows and macOS): live guitar through amp captures and pedals. The audio runs in Rust
 // (build/tauri/src-tauri/src/rig.rs); this is its screen and its settings, which stay on this device.
 
-import { prepareAudioBridge, setAudioBridge } from './audioBridge.js';
+import { prepareAudioBridge, setAudioBridge, setAudioBridgeLevel } from './audioBridge.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { getAudioSyncSession, getScoreContext } from '../audioSync/audioSyncController.js';
 import { tickToScoreMs } from '../audioSync/scorePositions.js';
@@ -351,10 +351,23 @@ function config() {
     return { presets, active, device, background, calibration, transpose: semitones, backing_db: settings.backingDb };
 }
 
+/** On macOS the page turns the app's sound down itself, when it plays where the guitar does. */
+let turnDown = false;
+const levelSound = () => setAudioBridgeLevel(turnDown ? 10 ** (Math.min(0, settings.backingDb) / 20) : 1);
+
+/** Gives a running rig the backing's volume. */
+function applyBacking() {
+    levelSound();
+    if (running) invoke('rig_backing', { db: settings.backingDb }).catch(() => {});
+}
+
 async function apply() {
     try {
         prepareAudioBridge();
-        setAudioBridge(await invoke('rig_apply', { config: config() }) || null);
+        const sound = await invoke('rig_apply', { config: config() });
+        setAudioBridge(sound.bridge);
+        turnDown = sound.turn_down;
+        levelSound();
         running = true;
         message = '';
     } catch (error) {
@@ -383,6 +396,8 @@ async function stop() {
     latency = null;
     await invoke('rig_stop');
     setAudioBridge(null);
+    turnDown = false;
+    levelSound();
     running = false;
     sync();
     render();
@@ -769,7 +784,7 @@ function onClick(e) {
     else if ('partReset' in d) {
         Object.assign(settings, WHILE_ON);
         save();
-        if (running) invoke('rig_backing', { db: settings.backingDb }).catch(() => {});
+        applyBacking();
         sync();
         render();
     }
@@ -873,7 +888,7 @@ function onInput(e) {
         if (reset) reset.disabled = isDefaultWhileOn();
         el.nextElementSibling.textContent = volumeText(db);
         save();
-        if (running) invoke('rig_backing', { db }).catch(() => {});
+        applyBacking();
         return;
     }
     if (!el.dataset.knob) return;
@@ -1016,7 +1031,7 @@ export function closeRigModal() {
     sync();
 }
 
-/** The commands exist only where the rig does: the native app on Linux. */
+/** The commands exist only where the rig does: the native app on Linux, Windows and macOS. */
 export async function rigAvailable() {
     if (!window.__TAURI__?.core) return false;
     try {

@@ -283,7 +283,7 @@ function soundView({ settings, devices, running, calibrating, latency }) {
       ${system}
       ${ends}
       ${asio ? '' : driverNotes(d, devices)}
-      ${devices.exclusive ? '' : field('Background audio output', `<select class="form-select" data-background data-f="background">${[['', 'Same as NAM Rig'], ['default', 'System default'], ...devices.outputs.map((x) => [x.id, x.name])].map(([id, label]) => option(id, label, settings.background)).join('')}</select>`)}
+      ${devices.moves ? field('Background audio output', `<select class="form-select" data-background data-f="background">${[['', 'Same as NAM Rig'], ['default', 'System default'], ...devices.outputs.map((x) => [x.id, x.name])].map(([id, label]) => option(id, label, settings.background)).join('')}</select>`) : ''}
       ${field('Buffer', select('buffer', buffers.map((n) => option(n, `${n} samples`, shown)).join('')))}
       <div><button type="button" class="btn btn-sm btn-theme-outline" data-latency="open" data-f="latency.open" ${running && !calibrating ? '' : 'disabled'}>Check latency</button></div>
       <div class="rig-field"><span aria-hidden="true">Input gain (dB)</span>
@@ -305,7 +305,8 @@ const level = (key, label, db, min, max) => `<label class="rig-volume">${label}<
 /** Whether the app's other sound shares the guitar's output: only then is there a balance to set. */
 const together = ({ background: to, device }, devices) => {
     // Where the rig takes its output over, the app's sound is mixed in when that output is the one it plays on
-    if (devices.exclusive) return !device.output || isAsio(device.output) || device.output === devices.default_output;
+    // Where nothing can move the app's sound, it stays on the system's default
+    if (!devices.moves) return !device.output || device.output === devices.default_output;
     return !to || to === device.output || (to === 'default' && !device.output);
 };
 

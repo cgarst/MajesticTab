@@ -1,4 +1,4 @@
-//! The guitar rig (rig/): live guitar through amp captures and pedals, on Linux and Windows. The page holds the
+//! The guitar rig (rig/): live guitar through amp captures and pedals, on Linux, Windows and macOS. The page holds the
 //! settings (src/rig/rig.js) and sends them whole; captures are copied into the app's data folder and named by file.
 //!
 //! The other platforms. Each also needs this module and its commands compiled in (the `target_os` gates in lib.rs and
@@ -9,8 +9,10 @@
 //! plays on, the page sends its sound here to be mixed in (src/rig/audioBridge.js, rig_bridge.rs). With the `asio`
 //! feature ASIO drivers are offered too, and the app's sound is mixed into those the same way.
 //!
-//! TODO(rig, macOS): CoreAudio through cpal should need little. Reword the microphone usage string, which names only
-//! the tuner, and check the sandboxed App Store build can open an interface.
+//! macOS shares the output, and nothing there can move the webview's sound to another one, so the page only turns it
+//! down when it plays where the guitar does (audioBridge.js).
+//!
+//! TODO(rig, macOS): check that the sandboxed App Store build can open an interface.
 //!
 //! TODO(rig, iOS): set the audio session natively before starting (`playAndRecord`, measurement mode, buffer
 //! duration), since cpal never sets the category, and keep the webview's playback working in it. Handle interruptions
@@ -88,11 +90,13 @@ fn gain(db: f32) -> f32 {
 }
 
 impl Running {
-    /// Windows gives the rig its output alone. If the app plays there too, its sound comes through the rig.
+    /// Whether the app plays where the guitar does. On Windows the rig has that output alone, so the app's sound comes
+    /// through it; on macOS the two share it.
     #[cfg(not(target_os = "linux"))]
     fn route(&mut self, _background: &str, backing_db: f32) {
         let output = &self.device.output;
-        // An ASIO driver is not one of Windows' outputs, and may not leave Windows any sound on its interface
+        // An ASIO driver is not one of Windows' outputs, and may not leave Windows any sound on its interface.
+        // macOS has no such ids
         self.together = output.is_empty() || output.starts_with(live::ASIO_PREFIX) || *output == live::default_output();
         self.level = gain(backing_db);
         self.live.control.set_backing_gain(self.level);
@@ -134,6 +138,8 @@ pub struct Devices {
     asio: bool,
     /// The rig has its output to itself.
     exclusive: bool,
+    /// The app's other sound can be moved to an output of its own.
+    moves: bool,
     default_output: String,
 }
 
@@ -167,14 +173,23 @@ pub async fn rig_devices() -> Result<Devices, String> {
         asio_buffers: live::ASIO_BUFFERS,
         asio: live::ASIO,
         exclusive: live::EXCLUSIVE,
+        moves: cfg!(target_os = "linux"),
         default_output: live::default_output(),
     })
 }
 
-/// Starts the rig, or gives the running one these presets. Returns where the page is to send its sound, when the rig has
-/// taken the output it plays on.
+/// What the page is to do with the app's other sound, where the rig cannot do it from here.
+#[derive(Default, Serialize)]
+pub struct Backing {
+    /// Where to send it, when the rig has taken the output it plays on (Windows).
+    bridge: Option<String>,
+    /// The page turns it down itself (macOS).
+    turn_down: bool,
+}
+
+/// Starts the rig, or gives the running one these presets.
 #[tauri::command]
-pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) -> Result<Option<String>, String> {
+pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) -> Result<Backing, String> {
     // The system's default input is often a microphone, which would howl through the speakers
     if config.device.input.is_empty() {
         return Err("Choose the input your guitar is on".into());
@@ -220,16 +235,16 @@ pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) ->
             });
         }
     }
-    let Some(r) = running.as_mut() else { return Ok(None) };
+    let Some(r) = running.as_mut() else { return Ok(Backing::default()) };
     r.route(&config.background, config.backing_db);
     #[cfg(windows)]
     {
         state.1.feed(Some(r.live.backing.clone()));
         if r.together {
-            return state.1.address().map(Some);
+            return Ok(Backing { bridge: Some(state.1.address()?), turn_down: false });
         }
     }
-    Ok(None)
+    Ok(Backing { bridge: None, turn_down: cfg!(target_os = "macos") && r.together })
 }
 
 fn control(state: &State<'_, Rig>) -> Option<Arc<live::Control>> {

@@ -5,7 +5,7 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>MajesticTab uses the microphone for the instrument tuner.</string>
+	<string>MajesticTab uses the microphone for the instrument tuner, and for the input your guitar is on in NAM Rig.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>MajesticTab looks in Downloads for the tab or audio file you saved from a web search, to add it to the song.</string>
 	<key>NSLocalNetworkUsageDescription</key>
