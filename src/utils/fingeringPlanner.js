@@ -14,6 +14,9 @@
 // Frets in and out are relative to the capo: 0 is the open string, or the capo itself.
 
 const MOVE_COST = 6;
+const MAX_SPAN = 5; // frets between the lowest and highest finger
+const HIGH_FRET = 15; // past here, chords are not played unless the tab itself goes there
+const HIGH_COST = 40;
 const OPEN_FROM_FRETTED_COST = 12;
 const SRC_POS_COST = 4;
 const LINK_COST = 300;
@@ -40,6 +43,29 @@ function spanCost(span) {
     return 150 * (span - 4);
 }
 
+/**
+ * The chord with as few notes left out as brings it under a hand. The bass stays; a note another one doubles goes first.
+ */
+function thinned(gen, notes, reachable) {
+    const bass = Math.min(...notes.map((n) => n.pitch));
+    const spare = notes.flatMap((n, i) => (n.fixed || n.pitch === bass ? [] : [i]));
+    const subsets = (k, from = 0) => (k ? spare.slice(from).flatMap((i, at) => subsets(k - 1, from + at + 1).map((rest) => [i, ...rest])) : [[]]);
+    for (let k = 1; k <= Math.min(spare.length, notes.length - 2); k++) {
+        const out = [];
+        for (const left of subsets(k)) {
+            const kept = notes.filter((_, i) => !left.includes(i));
+            const cost = left.reduce((sum, i) => sum + (kept.some((n) => (notes[i].pitch - n.pitch) % 12 === 0) ? 40 : 90), 0);
+            for (const found of gen([0], 0, kept)) {
+                let next = 0;
+                const c = notes.map((_, i) => (left.includes(i) ? { j: -1, fret: -1, shift: 0, dropped: true } : found.c[next++]));
+                if (reachable({ c })) out.push({ c, pen: found.pen + cost });
+            }
+        }
+        if (out.length) return out;
+    }
+    return [];
+}
+
 function shiftCost(d) {
     return d <= 4 ? 3 * d : 12 + 6 * (d - 4);
 }
@@ -55,9 +81,10 @@ function frettedOf(cands, notes) {
  * @param {Array<{notes: Array<{pitch:number, staticJ:number, srcFretted?:boolean, fixed?:{j:number,fret:number}, id?:any, linkId?:any}>}>} input.units
  *   pitch is the MIDI pitch to sound; staticJ the string index (0 = highest) the tab alignment would use; srcFretted
  *   says the source note was fretted; fixed pins a note (harmonics); linkId is the id of a note this one is tied to,
- *   slid from or hammered from.
+ *   slid from or hammered from; srcFret is the fret the tab wrote it at.
  * @param {number[]} input.player MIDI pitch of each open string, highest first
- * @returns {{units: Array<Array<{j:number, fret:number, shift:number, parked:boolean}>>, folded:number}}
+ * A chord no hand would play where its exact pitches fall is voiced lower, or without its upper notes.
+ * @returns {{units: Array<Array<{j:number, fret:number, shift:number, dropped?:boolean, parked:boolean}>>, folded:number}}
  */
 export function planFingering({ units, player, capo = 0, maxFret = 24 }) {
     const m = player.length;
@@ -96,10 +123,11 @@ export function planFingering({ units, player, capo = 0, maxFret = 24 }) {
         if (!activeIdx.length) {
             return [{ c: notes.map(() => ({ j: -1, fret: -1, shift: 0, dropped: true })), base: 0, pos: null, singleJ: m, parked: false }];
         }
-        const activeNotes = activeIdx.map(q => notes[q]);
+        const sounding = activeIdx.map(q => notes[q]);
+        const activeNotes = sounding;
         const lowest = Math.min(...activeNotes.map(n => n.pitch));
 
-        const gen = (shifts, maxFold) => {
+        const gen = (shifts, maxFold, activeNotes = sounding) => {
             const out = [];
             const used = new Set();
             for (const n of activeNotes) if (n.fixed) used.add(n.fixed.j);
@@ -135,8 +163,15 @@ export function planFingering({ units, player, capo = 0, maxFret = 24 }) {
         };
 
         let raw = gen([0], 0);
+        // A stretch no hand makes (and the tab did not ask for) is worse than a note in another octave
+        const written = activeNotes.filter((n) => n.srcFretted && !n.fixed && n.staticJ >= 0 && n.staticJ < m).map((n) => n.pitch - player[n.staticJ]);
+        const limit = Math.max(MAX_SPAN, written.length ? Math.max(...written) - Math.min(...written) : 0);
+        const ceiling = Math.max(HIGH_FRET, ...activeNotes.map((n) => (n.srcFret || 0) + 4));
+        const height = (f) => (f.length > 1 ? Math.max(0, Math.max(...f) - ceiling) : 0);
+        const reachable = ({ c }) => { const f = frettedOf(c, activeNotes); return !f.length || (Math.max(...f) - Math.min(...f) <= limit && !height(f)); };
         if (!raw.length) raw = gen([0, 12, -12, 24, -24], 2);
         if (!raw.length) raw = gen([0, 12, -12, 24, -24], activeNotes.length);
+        if (raw.length && !raw.some(reachable)) raw = raw.concat(gen([0, 12, -12], 2).filter(reachable), thinned(gen, sounding, reachable));
         let parked = false;
         if (!raw.length) {
             // Nothing fits at all: park each note on a free string at the nearest legal fret, and flag it
@@ -156,10 +191,10 @@ export function planFingering({ units, player, capo = 0, maxFret = 24 }) {
         const scored = raw.map(({ c: activeC, pen }) => {
             const f = frettedOf(activeC, activeNotes);
             let base = pen;
-            if (f.length) base += spanCost(Math.max(...f) - Math.min(...f));
+            if (f.length) base += spanCost(Math.max(...f) - Math.min(...f)) + HIGH_COST * height(f);
             activeC.forEach((x, aq) => {
                 const n = activeNotes[aq];
-                if (n.fixed) return;
+                if (n.fixed || x.dropped) return;
                 if (x.j !== n.staticJ) {
                     base += MOVE_COST;
                     if (n.srcFretted && x.fret === 0) base += OPEN_FROM_FRETTED_COST;

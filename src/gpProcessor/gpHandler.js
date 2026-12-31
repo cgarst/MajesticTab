@@ -1191,11 +1191,16 @@ function describeAdaptation(summary, pref) {
     const parts = [];
     const signed = (n) => `${n > 0 ? 'up' : 'down'} ${Math.abs(n)}`;
     if (pref.method === 'sound') {
-        parts.push(summary.soundShift ? `Your sound is shifted ${signed(summary.soundShift)}` : 'No shift needed');
+        if (summary.sections) {
+            for (const s of summary.sections) parts.push(`${signed(s.semitones)} for bar${s.from === s.to ? ` ${s.from + 1}` : `s ${s.from + 1} to ${s.to + 1}`}`);
+            parts[0] = `Your sound is shifted ${parts[0]}`;
+            if (summary.soundShift) parts.push(`${signed(summary.soundShift)} elsewhere`);
+        } else parts.push(summary.soundShift ? `Your sound is shifted ${signed(summary.soundShift)}` : 'No shift needed');
         for (const [string, by] of summary.retune) parts.push(`retune string ${string} ${signed(by)}`);
-        if (summary.refingered) parts.push('tab rewritten to reach its lowest notes');
+        if (summary.refingered && !summary.sections) parts.push('tab rewritten to reach its lowest notes');
         if (summary.remapped) parts.push(`${summary.remapped} note${summary.remapped === 1 ? '' : 's'} moved to another string`);
         if (summary.unplayable) parts.push(`${summary.unplayable} out of range`);
+        if (summary.dropped) parts.push(`${summary.dropped} left out of chords`);
         parts.push('heard with the rig on');
         return parts.join(' · ');
     }
@@ -1206,6 +1211,7 @@ function describeAdaptation(summary, pref) {
     }
     parts.push(pref.method === 'capo' ? `Capo ${summary.capo}` : 'Frets shifted to ' + (tuning?.shortName || 'your tuning'));
     if (summary.remapped) parts.push(`${summary.remapped} note${summary.remapped === 1 ? '' : 's'} moved to another string`);
+    if (summary.dropped) parts.push(`${summary.dropped} left out of chords`);
     if (summary.unplayable) parts.push(`${summary.unplayable} out of range${tuning ? ' (try a lower tuning)' : ''}`);
     if (summary.harmonics) parts.push('harmonics keep their fret position');
     return parts.join(' · ');
@@ -1246,6 +1252,11 @@ export function syncGpAdaptUI(score) {
     document.querySelectorAll('input[name="adaptMethodRadio"]').forEach(r => { r.checked = r.value === mine.method; });
     document.getElementById('adaptCapoRow').style.display = mine.method === 'capo' ? 'flex' : 'none';
     summaryEl.textContent = enabled ? describeAdaptation(score._adaptSummary, mine) : '';
+    // Only a tab with strings the guitar lacks has anything to shift by section
+    const where = document.getElementById('adaptSectionsRow');
+    const sectionsBox = document.getElementById('adaptSections');
+    where.hidden = !(enabled && mine.method === 'sound' && score._adaptSummary?.refingered);
+    sectionsBox.checked = Boolean(mine.sections);
     section.style.display = '';
 
     const read = () => {
@@ -1254,12 +1265,14 @@ export function syncGpAdaptUI(score) {
             enabled: toggle.checked,
             tuningName: select.value,
             method: document.querySelector('input[name="adaptMethodRadio"]:checked')?.value || 'shift',
-            capo: capoVal === 'auto' ? 'auto' : parseInt(capoVal, 10)
+            capo: capoVal === 'auto' ? 'auto' : parseInt(capoVal, 10),
+            ...(sectionsBox.checked && { sections: true })
         };
     };
     toggle.onchange = () => applyGpTabAdaptation(toggle.checked ? read() : null);
     select.onchange = () => applyGpTabAdaptation(read());
     capoSelect.onchange = () => applyGpTabAdaptation(read());
+    sectionsBox.onchange = () => applyGpTabAdaptation(read());
     document.querySelectorAll('input[name="adaptMethodRadio"]').forEach(r => {
         r.onchange = () => { if (r.checked) applyGpTabAdaptation(read()); };
     });

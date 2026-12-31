@@ -6916,3 +6916,6 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 .guitar-menu-rig[hidden] { display: none; }
 .guitar-rig-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; margin: 0; color: var(--ink); }
 .guitar-rig-row b { overflow-wrap: anywhere; }
+.adapt-sections { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; color: var(--ink); }
+.adapt-sections[hidden] { display: none; }
+span.rig-mark { pointer-events: none; }

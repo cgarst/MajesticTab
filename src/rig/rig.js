@@ -363,7 +363,7 @@ async function apply() {
 
 async function start() {
     await refreshSong();
-    await followTuning().catch(() => {}); // the shift this song asks for, from the first note
+    followTuning(); // the shift this song asks for, from the first note
     await apply();
 }
 
@@ -447,11 +447,27 @@ function toneMap() {
     return tone;
 }
 
-/** Switches to the preset the tab wants where playback is, or where the cursor was put. */
+const adaptSummary = () => window.gpState?.canvases?.[0]?.api?.score?._adaptSummary;
+const soundChosen = () => getTabAdaptPref(window.gpState?.currentFile)?.method === 'sound';
+/** The sections Guitar shifts the sound for, or null when it is shifted the same throughout. */
+const shiftedSections = () => (soundChosen() ? adaptSummary()?.sections || null : null);
+
+function setShift(shift) {
+    if (shift === semitones) return;
+    semitones = shift;
+    if (running) invoke('rig_transpose', { semitones }).catch(() => {});
+}
+
+/**
+ * Switches to what the tab wants where playback is, or where the cursor was put: the preset, and the shift of a section
+ * that reaches below the guitar. The score says where, with the rig off too when its frets were rewritten for it.
+ */
 function followTab() {
     const current = toneMap();
     const api = window.gpApi;
-    if (!current || !api) return clearScoreMarks();
+    const sections = shiftedSections();
+    const presets = running && settings.auto;
+    if (!current || !api || (!presets && !sections)) return clearScoreMarks();
     const recording = getAudioSyncSession()?.tickNow();
     const playing = recording != null || isSynthPlaying();
     const speed = Number(api.playbackSpeed) || 1;
@@ -464,14 +480,24 @@ function followTab() {
         bar = b;
     }
     if (!bar) return;
-    const fixed = corrections();
-    const slots = toneMapNow(current).map((b, i) => fixed[i + 1] ?? b.slot);
-    const slot = slots[bar.barIndex];
-    if (slot !== undefined && slot !== followed) {
-        followed = slot;
-        select(slot, false);
+    const base = adaptSummary()?.soundShift || 0;
+    let shifts = null;
+    if (sections) {
+        shifts = current.map.map(() => base);
+        for (const part of sections) shifts.fill(part.semitones, part.from, part.to + 1);
+        if (running) setShift(shifts[bar.barIndex] ?? base);
     }
-    drawScoreMarks({ slots, bar: bar.barIndex, active: settings.active, names: settings.presets.map((p) => p.name), pick: pickStretch });
+    let slots = null;
+    if (presets) {
+        const fixed = corrections();
+        slots = toneMapNow(current).map((b, i) => fixed[i + 1] ?? b.slot);
+        const slot = slots[bar.barIndex];
+        if (slot !== undefined && slot !== followed) {
+            followed = slot;
+            select(slot, false);
+        }
+    }
+    drawScoreMarks({ slots, shifts, base, bar: bar.barIndex, active: settings.active, names: settings.presets.map((p) => p.name), pick: pickStretch });
 }
 
 /** A preset chosen on the score for one stretch of bars (counted from 0). */
@@ -491,13 +517,9 @@ function songParts() {
 }
 
 /** Guitar's "Shift my sound": the shift worked out for the tab on screen (utils/tabAdapter.js, soundFit). */
-async function followTuning() {
-    const pref = getTabAdaptPref(window.gpState?.currentFile);
-    const score = window.gpState?.canvases?.[0]?.api?.score;
-    const shift = pref?.method === 'sound' ? score?._adaptSummary?.soundShift || 0 : 0;
-    const moved = shift !== semitones;
-    semitones = shift;
-    if (moved && running) await invoke('rig_transpose', { semitones });
+function followTuning() {
+    // By section, followTab sets it from where playback is
+    if (!shiftedSections()) setShift(soundChosen() ? adaptSummary()?.soundShift || 0 : 0);
 }
 
 /**
@@ -554,7 +576,7 @@ function buildGuitarSection() {
     // With that choice the tab is not always rewritten, so the switch above it says what both do
     const fitLabel = document.querySelector('label[for="adaptEnableSwitch"]');
     if (fitLabel) fitLabel.textContent = 'Fit to my guitar';
-    document.addEventListener('guitar:overrides-changed', () => { followTuning().catch(() => {}); });
+    document.addEventListener('guitar:overrides-changed', sync);
     document.dispatchEvent(new CustomEvent('guitar:rig-changed'));
 }
 
@@ -566,17 +588,19 @@ function sync() {
     if (running) followPart(); else if (dockSet) restorePart();
     const label = $('rigStatusLabel');
     if (label) label.textContent = running ? `On · ${settings.presets[settings.active]?.name || ''}` : 'Play through amp captures';
-    if ((running || open) && !pollTimer) {
+    const watch = running || open || soundChosen();
+    if (watch && !pollTimer) {
         pollTimer = setInterval(sync, 1000);
-    } else if (!running && !open && pollTimer) {
+    } else if (!watch && pollTimer) {
         clearInterval(pollTimer);
         pollTimer = 0;
     }
-    if (running || open) followTuning().catch(() => {});
-    if (running && settings.auto && !followTimer) {
+    followTuning();
+    const follow = (running && settings.auto) || Boolean(shiftedSections());
+    if (follow && !followTimer) {
         followed = null;
         followTimer = setInterval(followTab, 30);
-    } else if ((!running || !settings.auto) && followTimer) {
+    } else if (!follow && followTimer) {
         clearInterval(followTimer);
         followTimer = 0;
         clearScoreMarks();

@@ -104,8 +104,8 @@ export function setTabAdaptPref(file, pref) {
     setSongGuitar(file, sameAsUsual ? undefined : chosen);
 }
 
-function forEachNote(staff, fn) {
-    for (const bar of (staff.bars || [])) {
+function forEachNote(staff, fn, bars = staff.bars) {
+    for (const bar of (bars || [])) {
         for (const voice of (bar.voices || [])) {
             for (const beat of (voice.beats || [])) {
                 fn(beat, beat.notes || []);
@@ -115,8 +115,8 @@ function forEachNote(staff, fn) {
 }
 
 /** Calls fn with the notes of every moment of the staff; voices that sound together in a bar arrive as one moment. */
-function forEachMoment(staff, fn) {
-    for (const bar of (staff.bars || [])) {
+function forEachMoment(staff, fn, bars = staff.bars) {
+    for (const bar of (bars || [])) {
         const moments = [];
         const byStart = new Map();
         (bar.voices || []).forEach((voice, vi) => {
@@ -208,6 +208,7 @@ export function restoreScoreAdaptation(score, instrumentMode = getInstrumentMode
                 if (note._adaptOrig.style !== undefined) note.style = note._adaptOrig.style;
                 delete note._adaptOrig;
                 delete note._adaptNew;
+                if (note._adaptShifted) { delete note.stringTuning; delete note._adaptShifted; }
             }
         });
         delete staff._adaptOrig;
@@ -303,7 +304,7 @@ function transposeRemainingStaves(score, adaptedStaves, semitones) {
     }
 }
 
-function adaptStaff(track, staff, pref, tuning) {
+function adaptStaff(track, staff, pref, tuning, bars = staff.bars) {
     const orig = staff._adaptOrig;
     const tab = orig.tunings;
     const player = tuning.midi;
@@ -319,7 +320,7 @@ function adaptStaff(track, staff, pref, tuning) {
             const i = n - o.string;
             pitches.push({ i, pitch: tab[i] + o.fret + orig.capo });
         }
-    });
+    }, bars);
 
     if (pref.method === 'transpose') {
         // Same strings and frets, new tuning: every note sounds lower (or higher) by the tuning difference
@@ -368,6 +369,7 @@ function adaptStaff(track, staff, pref, tuning) {
                 pitch: tab[i] + o.fret + orig.capo,
                 staticJ,
                 srcFretted: o.fret > 0,
+                srcFret: o.fret,
                 // Harmonic nodes are fret positions, so keep the position relative to the capo
                 fixed: harmonic ? { j: staticJ, fret: Math.max(0, o.fret) } : undefined,
                 id: note,
@@ -376,7 +378,7 @@ function adaptStaff(track, staff, pref, tuning) {
             ref.push({ note, staticJ, harmonic });
         }
         if (unit.length) { units.push({ notes: unit }); refs.push(ref); }
-    });
+    }, bars);
     const plan = planFingering({ units, player, capo, maxFret: MAX_FRET });
     const droppedNotes = new Set();
     plan.units.forEach((placed, ui) => {
@@ -398,7 +400,7 @@ function adaptStaff(track, staff, pref, tuning) {
     });
     if (droppedNotes.size) {
         unlinkDroppedNotes(droppedNotes);
-        for (const bar of (staff.bars || [])) {
+        for (const bar of (bars || [])) {
             for (const voice of (bar.voices || [])) {
                 for (const beat of (voice.beats || [])) {
                     if (!beat.notes?.some(n => droppedNotes.has(n))) continue;
@@ -415,7 +417,7 @@ function adaptStaff(track, staff, pref, tuning) {
     staff.capo = capo;
     if (Array.isArray(track.tuning)) track.tuning = [...player];
 
-    return { ...summary, capo, from: tab, to: player };
+    return { ...summary, dropped: droppedNotes.size, capo, from: tab, to: player };
 }
 
 /**
@@ -434,8 +436,8 @@ export function soundFit(guitar, tab, lowest) {
     return { semitones: common, retune: offsets.flatMap((o, i) => (o === common ? [] : [[i + 1, o - common]])), refinger: false };
 }
 
-/** The tab's side of soundFit: the tuning of the guitar staff that goes lowest, and how low that is. */
-function lowestOfScore(score, instrumentMode) {
+/** The tab's side of soundFit: the tuning of the guitar staff that goes lowest, and how low that is, over all or some bars. */
+function lowestOfScore(score, instrumentMode, from = 0, to = Infinity) {
     const staves = getPitchedStaves(score, instrumentMode);
     // Vocals are often written on strings too, so guitar sounds are taken first
     const guitars = staves.filter(({ track }) => track.playbackInfo?.program >= 24 && track.playbackInfo?.program <= 31);
@@ -448,10 +450,89 @@ function lowestOfScore(score, instrumentMode) {
             for (const n of notes) {
                 if (isStringedNote(n) && n.string >= 1 && n.string <= tunings.length) note = Math.min(note, tunings[tunings.length - n.string] + n.fret + (staff.capo || 0));
             }
-        });
+        }, staff.bars.slice(from, to + 1));
         if (note !== Infinity && (!low || note < low.lowest)) low = { tunings: [...tunings], lowest: note };
     }
     return low;
+}
+
+/** The written bars of each section of the song, [first, last]; every bar alone where the tab marks none. */
+function sectionsOf(score, count) {
+    const starts = (score.masterBars || []).flatMap((m, i) => (i && m.section ? [i] : []));
+    if (!starts.length) return Array.from({ length: count }, (_, i) => [i, i]);
+    return [0, ...starts].map((from, i) => [from, (starts[i] ?? count) - 1]);
+}
+
+/**
+ * Has a note's pitch counted from a tuning `by` semitones off its staff's: AlphaTab keeps one tuning for a whole staff,
+ * and a section played with the sound shifted further has frets for another.
+ */
+function shiftNote(note, by) {
+    let proto = Object.getPrototypeOf(note), base = null;
+    while (proto && !base) { base = Object.getOwnPropertyDescriptor(proto, 'stringTuning')?.get; proto = Object.getPrototypeOf(proto); }
+    if (!base) return;
+    Object.defineProperty(note, 'stringTuning', { configurable: true, get() { return base.call(this) + by; } });
+    note._adaptShifted = true;
+}
+
+/**
+ * "Shift only where needed": the sound keeps the guitar's common shift, and only the sections that go below what it can
+ * reach are shifted further, each no more than its lowest note asks. Bars whose strings the guitar has are left as written.
+ */
+function adaptBySections(score, guitar, instrumentMode, low) {
+    const staves = getPitchedStaves(score, instrumentMode).filter(({ staff }) => staff.stringTuning.tunings?.length);
+    const count = Math.max(...staves.map(({ staff }) => staff.bars.length));
+    const common = soundFit(guitar.midi, low.tunings, Infinity).semitones;
+    const shifts = Array(count).fill(common);
+    for (const [from, to] of sectionsOf(score, count)) {
+        const lowest = lowestOfScore(score, instrumentMode, from, to)?.lowest ?? Infinity;
+        shifts.fill(soundFit(guitar.midi, low.tunings, lowest).semitones, from, to + 1);
+    }
+    const stretches = [];
+    shifts.forEach((semitones, bar) => {
+        const last = stretches[stretches.length - 1];
+        if (last?.semitones === semitones) last.to = bar;
+        else stretches.push({ from: bar, to: bar, semitones });
+    });
+
+    const total = { notes: 0, remapped: 0, unplayable: 0, harmonics: 0, dropped: 0 };
+    for (const { track, staff } of staves) {
+        const tab = [...staff.stringTuning.tunings];
+        staff._adaptOrig = { tunings: tab, capo: staff.capo || 0, name: staff.stringTuning.name || '' };
+        forEachNote(staff, (beat, notes) => {
+            for (const note of notes) {
+                if (isStringedNote(note)) note._adaptOrig = { string: note.string, fret: note.fret, style: note.style };
+            }
+        });
+        for (const semitones of new Set(shifts)) {
+            const bars = staff.bars.filter((_, i) => shifts[i] === semitones);
+            const midi = guitar.midi.map((n) => n + semitones);
+            const moved = [];
+            // A bar that lies on the strings the guitar has stays as the tab writes it
+            const rest = bars.filter((bar) => {
+                let fits = !staff._adaptOrig.capo;
+                const notes = [];
+                forEachNote(staff, (beat, list) => notes.push(...list.filter(isStringedNote)), [bar]);
+                fits &&= notes.every((n) => tab.length - n.string < midi.length && tab[tab.length - n.string] === midi[tab.length - n.string]);
+                if (fits) for (const n of notes) { n.string += midi.length - tab.length; total.notes++; }
+                return !fits;
+            });
+            if (rest.length) {
+                const result = adaptStaff(track, staff, { method: 'shift' }, { shortName: guitar.shortName, midi }, rest);
+                for (const key of Object.keys(total)) total[key] += result[key];
+            }
+            forEachNote(staff, (beat, list) => moved.push(...list.filter(isStringedNote)), bars);
+            if (semitones !== common) for (const note of moved) shiftNote(note, semitones - common);
+        }
+        const player = guitar.midi.map((n) => n + common);
+        staff.stringTuning.tunings = [...player];
+        staff.stringTuning.name = guitar.shortName;
+        if (typeof staff.stringTuning.finish === 'function') staff.stringTuning.finish();
+        staff.capo = 0;
+        if (Array.isArray(track.tuning)) track.tuning = [...player];
+    }
+    const shifted = stretches.filter((s) => s.semitones !== common);
+    return { ...total, capo: 0, from: low.tunings, to: guitar.midi, soundShift: common, retune: [], refingered: true, sections: shifted };
 }
 
 /**
@@ -472,12 +553,13 @@ export function applyScoreAdaptation(score, pref, instrumentMode = getInstrument
         const fit = soundFit(tuning.midi, low.tunings, low.lowest);
         sound = { soundShift: fit.semitones, retune: fit.retune, refingered: fit.refinger };
         if (!fit.refinger) return { notes: 0, remapped: 0, unplayable: 0, harmonics: 0, capo: 0, from: low.tunings, to: low.tunings, ...sound };
+        if (pref.sections) return adaptBySections(score, tuning, instrumentMode, low);
         // Refinger for the guitar as it will sound
         tuning = { shortName: `${tuning.shortName}, down ${-fit.semitones}`, midi: tuning.midi.map((m) => m + fit.semitones) };
         pref = { ...pref, method: 'shift' };
     }
 
-    const total = { notes: 0, remapped: 0, unplayable: 0, harmonics: 0, capo: 0, from: null, to: tuning.midi };
+    const total = { notes: 0, remapped: 0, unplayable: 0, harmonics: 0, dropped: 0, capo: 0, from: null, to: tuning.midi };
     let adapted = false;
     let semitones = 0;
     const adaptedStaves = new Set();
@@ -495,6 +577,7 @@ export function applyScoreAdaptation(score, pref, instrumentMode = getInstrument
         total.remapped += result.remapped;
         total.unplayable += result.unplayable;
         total.harmonics += result.harmonics;
+        total.dropped += result.dropped || 0;
         total.capo = Math.max(total.capo, result.capo);
         total.from = total.from || result.from;
         if (!semitones && result.semitones) semitones = result.semitones;

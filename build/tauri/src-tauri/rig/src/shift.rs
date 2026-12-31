@@ -25,6 +25,8 @@ pub struct PitchShift {
     fading: usize,
     semitones: i32,
     ratio: f64,
+    /// How fast the faded-out read point still moves against the writing.
+    drift: f64,
 }
 
 impl Default for PitchShift {
@@ -43,13 +45,21 @@ impl PitchShift {
             fading: 0,
             semitones: 0,
             ratio: 1.0,
+            drift: 0.0,
         }
     }
 
-    /// From an octave down to an octave up. 0 passes the signal through with no delay.
+    /// From an octave down to an octave up. 0 passes the signal through with no delay. A change is cross faded.
     pub fn set(&mut self, semitones: i32) {
         let semitones = semitones.clamp(-12, 12);
         if semitones != self.semitones {
+            // What was being heard fades out: the dry signal (no delay) or the old shift
+            self.previous = if self.semitones == 0 { 0.0 } else { self.delay };
+            self.drift = 1.0 - self.ratio;
+            self.fading = FADE;
+            if self.semitones == 0 {
+                self.delay = (NEAR + FAR) / 2.0;
+            }
             self.semitones = semitones;
             self.ratio = 2f64.powf(f64::from(semitones) / 12.0);
         }
@@ -63,17 +73,22 @@ impl PitchShift {
     pub fn process(&mut self, block: &mut [f32]) {
         for s in block {
             self.line[self.write] = *s;
-            if self.semitones != 0 {
-                let mut out = self.read(self.delay);
+            if self.semitones != 0 || self.fading > 0 {
+                let mut out = if self.semitones == 0 { *s } else { self.read(self.delay) };
                 if self.fading > 0 {
                     let old = self.fading as f32 / FADE as f32;
-                    out += (self.read(self.previous) - out) * old;
-                    self.previous += 1.0 - self.ratio;
+                    let faded = if self.previous == 0.0 { *s } else { self.read(self.previous) };
+                    out += (faded - out) * old;
+                    if self.previous != 0.0 {
+                        self.previous += self.drift;
+                    }
                     self.fading -= 1;
                 }
                 *s = out;
-                self.delay += 1.0 - self.ratio;
-                if self.fading == 0 {
+                if self.semitones != 0 {
+                    self.delay += 1.0 - self.ratio;
+                }
+                if self.semitones != 0 && self.fading == 0 {
                     if self.delay > FAR {
                         self.jump(NEAR, self.delay - MIN_JUMP);
                     } else if self.delay < NEAR {
@@ -128,8 +143,32 @@ impl PitchShift {
             .max_by(|a, b| a.0.total_cmp(&b.0))
             .map_or(coarse, |(_, d)| d);
         self.previous = self.delay;
+        self.drift = 1.0 - self.ratio;
         // Keep the fraction, so the two read points stay in step
         self.delay = best as f64 + self.delay.fract();
         self.fading = FADE;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_of_shift_does_not_click() {
+        let mut shift = PitchShift::new();
+        let (mut n, mut last, mut worst) = (0usize, 0.0f32, 0.0f32);
+        for semitones in [0, -7, 0, -3, -7, 0] {
+            shift.set(semitones);
+            let mut block: Vec<f32> = (n..n + 4800).map(|i| 0.5 * (i as f32 * 0.02).sin()).collect();
+            n += block.len();
+            shift.process(&mut block);
+            for x in block {
+                worst = worst.max((x - last).abs());
+                last = x;
+            }
+        }
+        // The sine's own largest step is 0.01
+        assert!(worst < 0.03, "a step of {worst}");
     }
 }

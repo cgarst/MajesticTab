@@ -11,6 +11,8 @@ const MAX_LIFT = 40; // px above its own place
 let drawn = null; // { key, lookup, host, menu }
 let els = [];
 
+const shiftText = (n) => (n ? `Sound ${n < 0 ? 'down' : 'up'} ${Math.abs(n)}` : 'Sound normal');
+
 /** Where to say what: every change, and the first bar of every other line. */
 export function markedBars(slots, lineStarts) {
     let from = 0;
@@ -93,12 +95,13 @@ function clear(el, svgRoot) {
 const placeOf = (block) => ({ x: parseFloat(block.style.left) || 0, y: parseFloat(block.style.top) || 0, w: parseFloat(block.style.width) || 1, h: parseFloat(block.style.height) || 1 });
 
 /**
- * @param o.slots one preset per written bar
+ * @param o.slots one preset per written bar, or null when the presets do not follow the tab
+ * @param o.shifts semitones of sound shift per written bar when it changes by section, else null; o.base is the usual one
  * @param o.bar the bar playback is in (from 0)
  * @param o.active the preset in use, which a switch by hand can make differ from the tab's
  * @param o.pick (firstBar, lastBar, slot) from a press
  */
-export function drawScoreMarks({ slots, bar, active, names, pick }) {
+export function drawScoreMarks({ slots, shifts = null, base = 0, bar, active, names, pick }) {
     const api = window.gpApi;
     const container = window.gpState?.canvases?.[0]?.container;
     const lookup = api?.renderer?.boundsLookup;
@@ -106,7 +109,7 @@ export function drawScoreMarks({ slots, bar, active, names, pick }) {
     const host = pages || container?.querySelector('.at-cursors');
     if (!lookup?.staffSystems?.length || !host) return clearScoreMarks();
 
-    const key = `${slots.join('')}|${bar}|${active}|${names.join('|')}`;
+    const key = `${slots?.join('')}|${shifts?.join(',')}|${bar}|${active}|${names.join('|')}`;
     if (drawn && drawn.lookup === lookup && drawn.host === host) {
         if (drawn.key === key || drawn.menu?.isConnected) return;
     }
@@ -120,7 +123,11 @@ export function drawScoreMarks({ slots, bar, active, names, pick }) {
         if (system.bars?.length) lineStarts.add(system.bars[0].index);
         for (const b of system.bars || []) bounds.set(b.index, b);
     }
-    const marks = markedBars(slots, lineStarts);
+    const said = slots || shifts.map(() => null);
+    // A change of either is one mark; without presets, a line that is not shifted needs none
+    const marks = markedBars(said.map((slot, i) => `${slot}|${shifts?.[i] ?? base}`), lineStarts)
+        .map((m) => ({ ...m, slot: said[m.bar], shift: shifts?.[m.bar] ?? base }))
+        .filter((m) => slots || m.shift !== base || (!m.quiet && m.bar > 0));
     const now = [...marks].reverse().find((m) => m.bar <= bar);
     // Page mode shows copies of the score's blocks; a mark goes on the copy of the block its bar is drawn in
     const blocks = pages ? [...container.querySelectorAll('div.at-surface > div')].map(placeOf) : null;
@@ -141,11 +148,14 @@ export function drawScoreMarks({ slots, bar, active, names, pick }) {
             top = `${(staff.y - block.y) / block.h * 100}%`;
         }
         const current = mark === now;
-        const name = current && active !== mark.slot ? `${names[active]}, by hand` : names[mark.slot];
-        const el = button(`rig-mark${mark.quiet ? ' is-quiet' : ''}${current ? ' is-current' : ''}`, name, () => openMenu(mark, el, names, pick));
+        const preset = slots ? (current && active !== mark.slot ? `${names[active]}, by hand` : names[mark.slot]) : '';
+        const shift = shifts && (mark.shift !== base || (mark.bar > 0 && shifts[mark.bar - 1] !== base)) ? shiftText(mark.shift) : '';
+        const name = [preset, shift].filter(Boolean).join(' · ');
+        const cls = `rig-mark${mark.quiet ? ' is-quiet' : ''}${current ? ' is-current' : ''}`;
+        const el = slots ? button(cls, name, () => openMenu(mark, el, names, pick)) : Object.assign(document.createElement('span'), { className: cls, textContent: name });
         el.style.left = left;
         el.style.top = top;
-        el.setAttribute('aria-label', `${name}, bars ${mark.from + 1} to ${mark.to + 1}. Change preset`);
+        if (slots) el.setAttribute('aria-label', `${name}, bars ${mark.from + 1} to ${mark.to + 1}. Change preset`);
         parent.appendChild(el);
         els.push(el);
         clear(el, svg);

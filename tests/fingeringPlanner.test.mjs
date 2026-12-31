@@ -227,3 +227,14 @@ test('applyScoreAdaptation detaches slide and tie links pointing to dropped note
     assert.equal(nextNote.tieOrigin, notes0[2]);
     assert.equal(nextNote.isTieDestination, true);
 });
+
+test('a chord that would only fit far up the neck is played lower, without its upper notes', () => {
+    // An open-string voicing written at frets 9 to 11, on a guitar sounding seven semitones low
+    const low7 = [57, 52, 48, 43, 38, 33, 28];
+    const notes = [[54, 9], [61, 11], [66, 11], [59, 0], [64, 0]].map(([pitch, srcFret], i) => ({ pitch, srcFret, srcFretted: srcFret > 0, staticJ: 4 - i }));
+    const [placed] = planFingering({ units: [{ notes }], player: low7 }).units;
+    const frets = placed.filter((p) => !p.dropped && p.fret > 0).map((p) => p.fret);
+    assert.ok(Math.max(...frets) <= 15 && Math.max(...frets) - Math.min(...frets) <= 5, String(frets));
+    assert.equal(placed[0].dropped, false);
+    assert.equal(low7[placed[0].j] + placed[0].fret, 54); // the bass keeps its pitch
+});
