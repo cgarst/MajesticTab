@@ -161,6 +161,7 @@ fn play<T: SizedSample + FromSample<f32>>(
 fn counting(control: Arc<Control>) -> impl FnMut(cpal::Error) {
     move |e| {
         control.errors.fetch_add(1, Relaxed);
+        control.note(format!("{:?}: {e}", e.kind()));
         // iOS moves to another device by itself: unplugging the interface would leave the phone's microphone playing
         // through its speaker. Its other route changes, such as the webview's own, leave the streams running
         if cfg!(target_os = "ios") {

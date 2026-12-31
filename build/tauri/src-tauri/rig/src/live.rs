@@ -45,6 +45,10 @@ pub struct Control {
     pub errors: AtomicUsize,
     /// A device went away and its stream has ended: the rig has to be started again.
     pub lost: AtomicBool,
+    /// Highest input sample since the last `take_peak`, for the app's log.
+    window_peak: AtomicU32,
+    /// What the streams have reported since the last `take_events`, for the app's log.
+    events: Mutex<Vec<String>>,
     /// An engine waiting to take over, and the one it replaced, which is dropped off the audio thread.
     next: Mutex<Option<Engine>>,
     old: Mutex<Option<Engine>>,
@@ -66,6 +70,29 @@ impl Control {
 
     pub fn set_backing_gain(&self, gain: f32) {
         self.backing_gain.store(gain.to_bits(), Relaxed);
+    }
+
+    pub fn take_peak(&self) -> f32 {
+        f32::from_bits(self.window_peak.swap(0, Relaxed))
+    }
+
+    /// Samples captured and played since the start: both rise while the streams run.
+    pub fn frames(&self) -> (u64, u64) {
+        (self.captured.load(Relaxed), self.played.load(Relaxed))
+    }
+
+    /// Keeps what a stream reported. Never waits, and keeps only the first few until they are read.
+    #[allow(dead_code)] // not every back end reports in words
+    fn note(&self, event: String) {
+        if let Ok(mut events) = self.events.try_lock()
+            && events.len() < 8
+        {
+            events.push(event);
+        }
+    }
+
+    pub fn take_events(&self) -> Vec<String> {
+        self.events.lock().map(|mut events| std::mem::take(&mut *events)).unwrap_or_default()
     }
 
     pub fn input_peak(&self) -> f32 {
@@ -254,6 +281,10 @@ impl Capture {
             && s.abs() > f32::from_bits(c.threshold.load(Relaxed))
         {
             c.heard_at.store(n, Relaxed);
+        }
+        // The only writer besides the reader's reset, so a plain load and store will do
+        if s.abs() > f32::from_bits(c.window_peak.load(Relaxed)) {
+            c.window_peak.store(s.abs().to_bits(), Relaxed);
         }
         if s.abs() > self.control.input_peak() {
             self.control.input_peak.store(s.abs().to_bits(), Relaxed);

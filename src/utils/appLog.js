@@ -114,7 +114,7 @@ export async function appLogText() {
     try {
         const { default: info } = await import('../build-info.js');
         const { formatBuildVersion } = await import('../updater.js');
-        head += `\nVersion: ${formatBuildVersion(info)} (${info.channel})`;
+        head += `\nVersion: ${formatBuildVersion(info)} (${info.channel}), build ${info.buildId}`;
     } catch { /* a browser has no build-info.js */ }
     let native = '';
     try { native = await globalThis.window?.__TAURI__?.core?.invoke('native_log') || ''; } catch { /* only iOS has one */ }

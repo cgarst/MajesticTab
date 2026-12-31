@@ -150,12 +150,21 @@ pub struct Devices {
     fixed: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 pub struct Status {
     running: bool,
     active: usize,
     errors: usize,
     lost: bool,
+    /// Samples captured and played since the start; the page restarts a rig whose counts stop rising.
+    captured: u64,
+    played: u64,
+    /// For the app's log: samples that came too late, the loudest input since the last status, what the streams
+    /// reported, and on iOS the audio session as it is now.
+    missing: usize,
+    peak: f32,
+    events: Vec<String>,
+    session: String,
 }
 
 #[derive(Serialize)]
@@ -297,13 +306,26 @@ pub fn rig_backing(state: State<'_, Rig>, db: f32) {
 pub fn rig_status(state: State<'_, Rig>) -> Status {
     let running = state.0.lock().ok();
     match running.as_ref().and_then(|r| r.as_ref()) {
-        Some(r) => Status {
-            running: true,
-            active: r.live.control.wanted.load(Relaxed),
-            errors: r.live.control.errors.load(Relaxed),
-            lost: r.lost(),
-        },
-        None => Status { running: false, active: 0, errors: 0, lost: false },
+        Some(r) => {
+            let c = &r.live.control;
+            let (captured, played) = c.frames();
+            Status {
+                running: true,
+                active: c.wanted.load(Relaxed),
+                errors: c.errors.load(Relaxed),
+                lost: r.lost(),
+                captured,
+                played,
+                missing: c.missing.load(Relaxed),
+                peak: c.take_peak(),
+                events: c.take_events(),
+                #[cfg(target_os = "ios")]
+                session: rig_ios::describe(),
+                #[cfg(not(target_os = "ios"))]
+                session: String::new(),
+            }
+        }
+        None => Status::default(),
     }
 }
 

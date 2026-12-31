@@ -4,6 +4,8 @@
 
 import { prepareAudioBridge, setAudioBridge, setAudioBridgeLevel } from './audioBridge.js';
 import { isIOSDevice, setAudioSessionCapture } from '../utils/iosAudioUnlock.js';
+import { appLog } from '../utils/appLog.js';
+import { createRigHealth } from './health.js';
 import { openFileInput } from '../utils/iosPick.js';
 import { setScreenAwake } from '../utils/screenAwake.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
@@ -82,6 +84,8 @@ let drag = null; // a knob being turned: nothing is redrawn under it
 let drawnWidth = 0;
 let devices = { inputs: [], outputs: [] };
 let semitones = 0;
+let restarting = false;
+const health = createRigHealth({ log: (line) => appLog('info', line) });
 let message = '';
 let calibrating = false;
 let latency = null; // the latency check while it is up: { step: 'ready' | 'listening', report, error }
@@ -413,15 +417,18 @@ async function apply() {
         levelSound();
         running = true;
         message = '';
+        appLog('info', `rig applied: buffer ${wanted.device.buffer}, shift ${wanted.transpose}, preset ${wanted.active + 1} of ${wanted.presets.length}`);
         holdDevice(true);
     } catch (error) {
         message = String(error);
+        appLog('warn', `rig could not start: ${message}`);
     }
     sync();
     render();
 }
 
 async function start() {
+    health.reset();
     await refreshSong();
     followTuning(); // the shift this song asks for, from the first note
     await apply();
@@ -438,6 +445,8 @@ function changed() {
 async function stop() {
     clearTimeout(applyTimer);
     latency = null;
+    appLog('info', 'rig off');
+    health.reset();
     await invoke('rig_stop');
     setAudioBridge(null);
     turnDown = false;
@@ -527,6 +536,7 @@ const shiftedSections = () => (soundChosen() ? adaptSummary()?.sections || null 
 function setShift(shift) {
     if (shift === semitones) return;
     semitones = shift;
+    if (running) appLog('info', `rig shift ${shift}`);
     if (running) invoke('rig_transpose', { semitones }).catch(() => {});
 }
 
@@ -657,15 +667,43 @@ function buildGuitarSection() {
     document.dispatchEvent(new CustomEvent('guitar:rig-changed'));
 }
 
-/** A rig whose device has gone is turned off, which gives the app its sound back. */
-async function watchDevice() {
-    const status = await invoke('rig_status').catch(() => null);
-    // Not running: a device that went could not be opened again
-    if (!status || (status.running && !status.lost) || !running) return;
+/** Turns a rig that cannot go on off, and says why. */
+async function turnOff(why) {
     await stop();
-    message = 'NAM Rig turned off: its audio device was disconnected.';
+    message = `NAM Rig turned off: ${why}.`;
     showToast(message, 'warning', 8000, 'rig-lost');
     render();
+}
+
+/** Opens the audio again: nothing else starts streams the system has stopped. */
+async function restart() {
+    restarting = true;
+    try {
+        appLog('warn', 'rig restarting its audio');
+        await invoke('rig_stop');
+        await apply();
+        if (message) await turnOff('its audio stopped');
+    } finally {
+        restarting = false;
+        health.pause();
+    }
+}
+
+/** A rig whose device has gone is turned off, which gives the app its sound back; one whose audio stopped is restarted. */
+async function watchDevice() {
+    if (restarting) return;
+    const status = await invoke('rig_status').catch(() => null);
+    if (!status || !running || restarting) return;
+    // Not running: a device that went could not be opened again
+    if (!status.running || status.lost) {
+        appLog('warn', `rig lost its device: ${(status.events || []).join('; ') || status.session || 'no details'}`);
+        return turnOff('its audio device was disconnected');
+    }
+    // A phone's app that is away has its audio stopped on purpose, and may not take it back yet
+    if (document.visibilityState !== 'visible') return health.pause();
+    const verdict = health.check(status);
+    if (verdict === 'restart') await restart();
+    else if (verdict === 'give-up') await turnOff('its audio stopped');
 }
 
 function sync() {

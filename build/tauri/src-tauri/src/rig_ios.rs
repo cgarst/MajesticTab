@@ -41,6 +41,26 @@ fn input() -> Option<(String, bool)> {
     Some((unsafe { port.UID() }.to_string(), unfit))
 }
 
+/// The session in words, for the app's log: what the system made of the settings, which anything else may change.
+pub fn describe() -> String {
+    let session = unsafe { AVAudioSession::sharedInstance() };
+    let route = unsafe { session.currentRoute() };
+    let ports = |ports: objc2::rc::Retained<objc2_foundation::NSArray<objc2_avf_audio::AVAudioSessionPortDescription>>| {
+        ports.iter().map(|p| unsafe { p.portType() }.to_string()).collect::<Vec<_>>().join("+")
+    };
+    unsafe {
+        format!(
+            "{} {} {} Hz, {:.1} ms, in {}, out {}",
+            session.category(),
+            session.mode(),
+            session.sampleRate(),
+            session.IOBufferDuration() * 1000.0,
+            ports(route.inputs()),
+            ports(route.outputs()),
+        )
+    }
+}
+
 /// The active session, given back when dropped.
 pub struct Session {
     port: String,
