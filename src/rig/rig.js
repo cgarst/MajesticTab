@@ -588,7 +588,18 @@ function buildGuitarSection() {
     document.dispatchEvent(new CustomEvent('guitar:rig-changed'));
 }
 
+/** A rig whose device has gone is turned off, which gives the app its sound back. */
+async function watchDevice() {
+    const status = await invoke('rig_status').catch(() => null);
+    if (!status?.lost || !running) return;
+    await stop();
+    message = 'NAM Rig turned off: its audio device was disconnected.';
+    showToast(message, 'warning', 8000, 'rig-lost');
+    render();
+}
+
 function sync() {
+    if (running) watchDevice();
     refreshSong();
     const open = $('rigModal') && $('rigModal').style.display !== 'none';
     $('rigToggleBtn')?.classList.toggle('rig-on', running);

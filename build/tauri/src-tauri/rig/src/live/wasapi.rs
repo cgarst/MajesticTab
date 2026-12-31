@@ -305,6 +305,7 @@ fn run(
                 if period().is_err() {
                     // The device is gone, or was taken away
                     control.errors.fetch_add(1, Relaxed);
+                    control.lost.store(true, Relaxed);
                     break;
                 }
             }

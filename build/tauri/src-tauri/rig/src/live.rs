@@ -30,6 +30,8 @@ pub struct Control {
     /// Samples that were not there when the output needed them.
     pub missing: AtomicUsize,
     pub errors: AtomicUsize,
+    /// A device went away and its stream has ended: the rig has to be started again.
+    pub lost: AtomicBool,
     /// An engine waiting to take over, and the one it replaced, which is dropped off the audio thread.
     next: Mutex<Option<Engine>>,
     old: Mutex<Option<Engine>>,

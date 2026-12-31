@@ -137,6 +137,7 @@ pub struct Status {
     running: bool,
     active: usize,
     errors: usize,
+    lost: bool,
 }
 
 #[derive(Serialize)]
@@ -183,7 +184,7 @@ pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) ->
     engine.start_at(config.active);
     let mut running = state.0.lock().map_err(|e| e.to_string())?;
     match running.as_ref() {
-        Some(r) if r.device == config.device => {
+        Some(r) if r.device == config.device && !r.live.control.lost.load(Relaxed) => {
             r.live.control.set_calibration(config.calibration);
             r.live.control.wanted.store(config.active, Relaxed);
             r.live.control.transpose.store(config.transpose, Relaxed);
@@ -258,8 +259,13 @@ pub fn rig_backing(state: State<'_, Rig>, db: f32) {
 #[tauri::command]
 pub fn rig_status(state: State<'_, Rig>) -> Status {
     match control(&state) {
-        Some(c) => Status { running: true, active: c.wanted.load(Relaxed), errors: c.errors.load(Relaxed) },
-        None => Status { running: false, active: 0, errors: 0 },
+        Some(c) => Status {
+            running: true,
+            active: c.wanted.load(Relaxed),
+            errors: c.errors.load(Relaxed),
+            lost: c.lost.load(Relaxed),
+        },
+        None => Status { running: false, active: 0, errors: 0, lost: false },
     }
 }
 
