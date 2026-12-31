@@ -30,6 +30,20 @@ test('a chain longer than the room scrolls instead of squeezing', () => {
     check(layout);
 });
 
+test('a side with no pedals takes no room, so the amp head is at the top', () => {
+    for (const width of [520, 810, 1200]) {
+        const bare = boardLayout({ width, pre: [], post: [] });
+        assert.equal(bare.amp.y, 0);
+        assert.equal(bare.height, AMP_HEIGHT);
+    }
+    const after = boardLayout({ width: 810, pre: [], post: [4, 3] });
+    assert.equal(after.amp.y, 0);
+    check(after);
+    const before = boardLayout({ width: 810, pre: [3], post: [] });
+    assert.equal(before.height, before.amp.y + AMP_HEIGHT);
+    check(before);
+});
+
 test('empty sides and an open strip', () => {
     for (const width of [358, 786, 1200]) check(boardLayout({ width, pre: [], post: [] }));
     const closed = boardLayout({ width: 358, ...chain });

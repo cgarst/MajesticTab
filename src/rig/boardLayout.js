@@ -1,6 +1,7 @@
 // boardLayout.js
 // Where the amp head, the pedals and the patch cable go on the guitar rig's board, from the room it has. Pure: no DOM.
 // Three arrangements: a row under the amp, rows above and below it joined by one snaking cable, or one vertical chain.
+// A side with no pedals takes no room, so the amp head is in view; with none at all it sits between the two jacks.
 
 export const AMP_HEIGHT = 248;
 const GAP = 28;
@@ -49,6 +50,18 @@ export function boardLayout({ width: W, pre, post, open = null, coarse = false }
         };
     }
 
+    // The amp alone: the guitar in from the left, the output to the right
+    if (!pre.length && !post.length) {
+        const w = Math.min(560, W - 160);
+        const x = (W - w) / 2;
+        const mid = 130;
+        return {
+            kind: 'amp', width: W, height: AMP_HEIGHT, amp: { x, y: 0, w }, pre: [], post: [],
+            wire: `M${x - 64} ${mid}H${x + 8}M${x + w - 8} ${mid}H${x + w + 64}`,
+            jacks: { in: { x: x - 72, y: mid + 10 }, out: { x: x + w + 26, y: mid + 10 } }
+        };
+    }
+
     if (W >= Math.max(960, 2 * (longest + 114))) {
         const c = W / 2;
         const y = 284;
@@ -67,16 +80,32 @@ export function boardLayout({ width: W, pre, post, open = null, coarse = false }
 
     // A chain longer than the room scrolls sideways rather than squeezing the pedals
     const width = Math.max(W, longest + 120);
-    const ampW = Math.min(560, W - 80);
-    const amp = { x: (width - ampW) / 2, y: tall + 24, w: ampW };
+    const ampW = Math.min(560, W - 160);
+    const amp = { x: (width - ampW) / 2, y: pre.length ? tall + 24 : 0, w: ampW };
     const x0 = Math.max(60, (width - preW) / 2);
     const x1 = Math.max(60, (width - postW) / 2);
     const below = amp.y + AMP_HEIGHT + 28;
     const mid = amp.y + 130;
+    const left = amp.x + 8;
+    const right = amp.x + ampW - 8;
+    // Into the amp: round from the pedals before it, or straight from the guitar
+    const into = pre.length
+        ? `M${x0 - 40} 60H${width - 12}V${mid}H${right}`
+        : `M${amp.x - 64} ${mid}H${left}`;
+    // Out of it: on to the pedals after it, or straight to the output. With no pedals before the amp its right side is
+    // free, so the cable leaves there and comes back under it
+    const out = !post.length
+        ? `M${left} ${mid}H${amp.x - 64}`
+        : pre.length
+            ? `M${left} ${mid}H12V${below + 60}H${x1 + postW + 40}`
+            : `M${right} ${mid}H${width - 12}V${below - 14}H12V${below + 60}H${x1 + postW + 40}`;
     return {
-        kind: 'snake', width, height: below + tall, amp,
+        kind: 'snake', width, height: post.length ? below + tall : amp.y + AMP_HEIGHT, amp,
         pre: row(pre, x0, 0), post: row(post, x1, below),
-        wire: `M${x0 - 40} 60H${width - 12}V${mid}H${amp.x + ampW - 8}M${amp.x + 8} ${mid}H12V${below + 60}H${x1 + postW + 40}`,
-        jacks: { in: { x: x0 - 48, y: 70 }, out: { x: x1 + postW + 4, y: below + 70 } }
+        wire: into + out,
+        jacks: {
+            in: pre.length ? { x: x0 - 48, y: 70 } : { x: amp.x - 72, y: mid + 10 },
+            out: post.length ? { x: x1 + postW + 4, y: below + 70 } : { x: amp.x - 72, y: mid + 10 }
+        }
     };
 }
