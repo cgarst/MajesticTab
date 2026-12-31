@@ -187,6 +187,20 @@ class MainActivity : TauriActivity() {
       .toString()
   }
 
+  // Android scales USB audio by the media volume, so anything below full reaches an interface quieter
+  private fun mediaVolumeFull(): Boolean {
+    val audio = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+    val music = android.media.AudioManager.STREAM_MUSIC
+    return audio.getStreamVolume(music) >= audio.getStreamMaxVolume(music)
+  }
+
+  // With the system's slider shown, and its own warning where it has one for loud headphones
+  private fun fillMediaVolume() {
+    val audio = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+    val music = android.media.AudioManager.STREAM_MUSIC
+    audio.setStreamVolume(music, audio.getStreamMaxVolume(music), android.media.AudioManager.FLAG_SHOW_UI)
+  }
+
   private fun reportSave(outcome: String) {
     runOnUiThread {
       mainWebView?.evaluateJavascript("window.__onAndroidSave && window.__onAndroidSave('$outcome');", null)
@@ -719,6 +733,12 @@ class MainActivity : TauriActivity() {
 
       @JavascriptInterface
       fun devices(): String = rigDevices()
+
+      @JavascriptInterface
+      fun volumeFull(): Boolean = mediaVolumeFull()
+
+      @JavascriptInterface
+      fun fillVolume() = fillMediaVolume()
     }, "AndroidRig")
 
     // Android TV launches the same APK, so the page asks whether it is running on a television.

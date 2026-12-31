@@ -89,6 +89,7 @@ let semitones = 0;
 let restarting = false;
 const health = createRigHealth({ log: (line) => appLog('info', line) });
 let message = '';
+let shownQuiet = false;
 let calibrating = false;
 let latency = null; // the latency check while it is up: { step: 'ready' | 'listening', report, error }
 // The engine takes about this long to bring the next amp in, so a change is asked for early
@@ -462,6 +463,14 @@ async function androidDevice({ input, output }) {
     return { input: from.device, output: to?.device || '' };
 }
 
+/** Android: whether the rig plays to a USB device with the media volume, which scales it, below full. */
+function quietOutput() {
+    if (!window.AndroidRig || window.AndroidRig.volumeFull()) return false;
+    const { outputs } = JSON.parse(window.AndroidRig.devices());
+    const { output } = settings.device;
+    return Boolean((outputs.find((d) => d.id === output) || outputs.find((d) => d.usb))?.usb);
+}
+
 async function apply() {
     try {
         prepareAudioBridge();
@@ -790,6 +799,8 @@ function sync() {
         followTimer = 0;
         clearScoreMarks();
     }
+    // The volume buttons and the cable change this without telling the page
+    if (open && quietOutput() !== shownQuiet) render();
     // The list of parts follows the open tab
     if (open && settings.auto && view === 'song') {
         const current = toneMap();
@@ -811,12 +822,13 @@ function render() {
     const style = getComputedStyle(body);
     const width = Math.max(280, drawnWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
     const scroll = body.scrollTop;
+    shownQuiet = quietOutput();
     body.innerHTML = rigHtml({
         view, running, message, menu, picking, open: openPedal, settings, devices, calibrating, latency, width,
         coarse: matchMedia('(pointer: coarse)').matches,
         cabKind: cabKind(presetNow().nam), song: songState(), soloName: $('dockSoloBtn')?.textContent.trim() || 'Guitars',
         partsDefault: isDefaultWhileOn(), edited: isEdited(rigNow()),
-        parts: view === 'song' && settings.auto ? songParts() : null, naming, deleting });
+        parts: view === 'song' && settings.auto ? songParts() : null, naming, deleting, quiet: shownQuiet });
     body.scrollTop = scroll;
     if (focused) body.querySelector(`[data-f="${focused}"]`)?.focus({ preventScroll: true });
     renderPower(width < 520);
@@ -944,7 +956,8 @@ function onClick(e) {
         render();
         $('rigModalBody').querySelector(`[data-f="menu.${from}"]`)?.focus({ preventScroll: true });
     }
-    if (d.latency) latencyStep(d.latency).catch(failed('The latency check did not run'))
+    if ('fillVolume' in d) { window.AndroidRig.fillVolume(); render(); }
+    else if (d.latency) latencyStep(d.latency).catch(failed('The latency check did not run'))
     else if ('rigKeep' in d) saveEdits();
     else if ('partReset' in d) {
         Object.assign(settings, WHILE_ON);

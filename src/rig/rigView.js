@@ -362,6 +362,8 @@ export function rigHtml(state) {
         ${view === 'presets' ? rigPicker({ settings, menu, naming, deleting, song, edited }) : ''}
       </div>
       ${message ? `<p class="rig-note rig-error" role="alert">${esc(message)}</p>` : ''}
+      ${state.quiet ? `<div class="rig-offer"><p class="rig-note">The media volume is turned down, so your audio interface is quieter than it can be.</p>
+        <button type="button" class="btn btn-sm btn-theme-outline" data-fill-volume data-f="fillVolume">Set to full</button></div>` : ''}
       ${state.song.ask ? `<div class="rig-offer"><p class="rig-note">This song comes with the rig ${esc(state.song.offered)}.</p>
         ${[['song', 'Use it'], ['add', 'Add to my rigs'], ['current', 'Keep mine']].map(([id, label]) => `<button type="button" class="btn btn-sm btn-theme-outline" data-answer="${id}" data-f="answer.${id}">${label}</button>`).join('')}</div>` : ''}
       ${phone ? cards : `<div class="rig-top${wide ? ' is-wide' : ''}">${cards}${mixHtml(state, false)}</div>`}
