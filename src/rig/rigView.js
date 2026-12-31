@@ -1,5 +1,5 @@
 // rigView.js
-// The guitar rig's markup: the preset cards, the board (amp head, pedals, cable), the song's parts and the sound card.
+// The guitar rig's markup: the preset cards, the board (amp head, pedals, cable), the song's parts and the audio device.
 // Strings only; rig.js holds the state and answers the events.
 
 import { PEDALS, PRESET_KNOBS, TUNINGS } from './pedals.js';
@@ -155,7 +155,12 @@ function soundView({ settings, devices, running, calibrating }) {
       ${field('Input', select('input', `<option value="">Choose your guitar's input</option>${devices.inputs.map((x) => option(x.id, x.name, d.input)).join('')}`))}
       ${field('Output', select('output', `<option value="">System default</option>${devices.outputs.map((x) => option(x.id, x.name, d.output)).join('')}`))}
       ${field('Buffer', select('buffer', [64, 128, 256].map((n) => option(n, `${n} samples`, d.buffer)).join('')))}
-      ${field('Input gain (dB)', `<input type="number" class="form-control" data-gain data-f="gain" min="-36" max="36" step="1" value="${settings.calibration.input_db}">`)}
+      <div class="rig-field"><span aria-hidden="true">Input gain (dB)</span>
+        <div class="rig-stepper">
+          <button type="button" class="btn btn-theme-outline" data-gain-step="-1" data-f="gainless" aria-label="Lower input gain"><i class="bi-dash-lg" aria-hidden="true"></i></button>
+          <input type="number" class="form-control" data-gain data-f="gain" min="-36" max="36" step="1" value="${settings.calibration.input_db}" aria-label="Input gain (dB)">
+          <button type="button" class="btn btn-theme-outline" data-gain-step="1" data-f="gainmore" aria-label="Raise input gain"><i class="bi-plus-lg" aria-hidden="true"></i></button>
+        </div></div>
       <p class="rig-note">${calibrating ? 'Strum as hard as you ever play. The output is off for 10 seconds.' : 'Sets the input gain from how hard you strum.'}</p>
       <div><button type="button" class="btn btn-sm btn-theme-outline" data-calibrate data-f="calibrate" ${running && !calibrating ? '' : 'disabled'}>${calibrating ? 'Listening' : 'Calibrate'}</button></div>
     </div>`;
@@ -163,7 +168,7 @@ function soundView({ settings, devices, running, calibrating }) {
 
 export function rigHtml(state) {
     const { view, running, message, width, settings } = state;
-    const tabs = [['presets', 'Presets'], ['song', width < 520 ? 'This song' : 'Song switching'], ['sound', 'Sound card']];
+    const tabs = [['presets', 'Presets'], ['song', width < 520 ? 'This song' : 'Song switching'], ['sound', 'Audio device']];
     const status = running ? `On${width < 520 ? '' : `, playing ${settings.presets[settings.active]?.name || ''}`}` : 'Off';
     return `
       <div class="rig-bar">

@@ -6850,7 +6850,7 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 .rig-pedal--strip .rig-knobs { height: auto; width: 100%; gap: 8px 16px; }
 .rig-modal-body .rig-pedal--strip .rig-tools button { height: 44px; padding: 0 8px; }
 
-/* This song and Sound card: rows on the ground ladder */
+/* This song and Audio device: rows on the ground ladder */
 .rig-list { display: flex; flex-direction: column; gap: 4px; }
 .rig-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-height: 56px; margin: 0; padding: 6px 12px; border-radius: var(--r-control); background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--ink); }
 .rig-row small { margin-left: 6px; color: var(--ink2); }
@@ -6867,5 +6867,10 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 .rig-sound { gap: 16px; max-width: 520px; }
 .rig-field { display: flex; flex-direction: column; gap: 4px; margin: 0; color: var(--ink2); }
 .rig-field .form-select, .rig-field .form-control { min-height: 44px; }
+.rig-stepper { display: flex; gap: 8px; }
+.rig-stepper .btn { flex: none; min-width: 44px; min-height: 44px; }
+/* The webview's own up and down arrows ignore the theme: the buttons beside the field replace them */
+.rig-stepper .form-control { appearance: textfield; -moz-appearance: textfield; text-align: center; }
+.rig-stepper .form-control::-webkit-inner-spin-button, .rig-stepper .form-control::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 @media (prefers-reduced-motion: reduce) { .rig-menu, .rig-menu.is-closing { animation: none; } .rig-stomp span { transition: none; } }
 #rigToggleBtn.rig-on i { color: var(--hue); }

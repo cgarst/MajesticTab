@@ -32,7 +32,7 @@ function defaults() {
         calibration: { input_db: 0 },
         guitar: 'e',
         match: false,
-        auto: false
+        auto: true
     };
 }
 
@@ -373,6 +373,10 @@ function onClick(e) {
         if (openPedal === `${where}.${index}`) openPedal = `${where}.${to}`;
         changed();
         render();
+    } else if (d.gainStep) {
+        settings.calibration = { input_db: clampGain(settings.calibration.input_db + Number(d.gainStep)) };
+        changed();
+        render();
     } else if ('calibrate' in d) calibrate();
 }
 
@@ -432,6 +436,8 @@ function onDoubleClick(e) {
     if (el) setKnob(el, knobTarget(el).k.value);
 }
 
+const clampGain = (db) => Math.max(-36, Math.min(36, db));
+
 function onChange(e) {
     const el = e.target;
     const d = el.dataset;
@@ -440,7 +446,7 @@ function onChange(e) {
     else if ('auto' in d) settings.auto = el.checked;
     else if ('guitar' in d) settings.guitar = el.value;
     else if (d.device) settings.device = { ...settings.device, [d.device]: d.device === 'buffer' ? Number(el.value) : el.value };
-    else if ('gain' in d) settings.calibration = { input_db: Math.max(-36, Math.min(36, Number(el.value) || 0)) };
+    else if ('gain' in d) settings.calibration = { input_db: clampGain(Number(el.value) || 0) };
     else return;
     changed();
     render();
