@@ -54,7 +54,9 @@ cat <<EOF2
 
 Installed. To debug, open MajesticTab on the device, then either:
   Web Inspector: turn on Settings > Apps > Safari > Advanced > Web Inspector, plug in, and use Safari's Develop menu.
-  Debug bridge:  iproxy -u $device 9555:9555   (add -n over Wi-Fi), then
-                 curl -s --data-binary 'document.title' http://127.0.0.1:9555/eval
+  Debug bridge:  plug in (it listens on the device's loopback, so Wi-Fi does not reach it), then
+                 iproxy -u $device 9655:9555
+                 curl -s --data-binary 'document.title' http://127.0.0.1:9655/eval
+                 (9655 because a build in the Simulator or on this Mac already holds 9555)
   System log:    idevicesyslog -u $device      (add -n over Wi-Fi). Memory kills say "exceeded mem limit".
 EOF2
