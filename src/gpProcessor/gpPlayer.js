@@ -14,6 +14,7 @@ import { getInstrumentMode, getDefaultInstrumentMode, isTrackGuitar, isTrackBass
 import { configureAudioSession, registerAudioContext, resumeTrackedAudioContexts, areTrackedAudioContextsRunning, recoverAudioContexts, endSynthContextCapture, forgetSynthContexts, onSynthContextState, isSynthContextDead } from '../utils/iosAudioUnlock.js';
 import { showPlaying, showPaused, releaseMediaEntry, registerSoundControls, setPosition as setLockScreenPosition, setNowPlayingProvider } from '../utils/mediaControls.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
+import { guardSynthOutput } from './synthOutputGuard.js';
 import { applySoundFontsToApi } from '../soundFontStore.js';
 import { getMinSectionBars } from '../utils/viewPrefs.js';
 import { deriveSections } from './songSections.js';
@@ -2120,6 +2121,7 @@ export function attachAlphaTabApi(api, opts = {}) {
     // Player Ready Event
     api.playerReady.on(() => {
         console.log('[Synth Player] Audio player is ready');
+        guardSynthOutput(api.player?.output); // before the warm-up, which pauses soon after it plays
         endSynthContextCapture(); // the contexts opened so far are the synth's; later ones (metronome, previews) are not
         synthPlayerState.isReady = true;
         // Apply existing preferences
@@ -2567,6 +2569,8 @@ export async function warmUpAfterLoad(onWarming) {
         if (currentApi !== api || !jamPlayerControl.isReady()) return false;
         // Without a prior user gesture a browser keeps the audio context suspended, so there is nothing to warm
         if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return false;
+        // Nor while the app is away: the audio may not start until it is back. A count-in or jam start warms it then
+        if (document.hidden) return false;
         onWarming?.();
         const warmed = await jamPlayerControl.warmUp(WARM_UP_MS);
         // The muted warm-up suppresses the visual handlers, so the view's first scroll anchoring (a large layout pass
