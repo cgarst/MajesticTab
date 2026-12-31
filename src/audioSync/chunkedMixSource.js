@@ -1,16 +1,17 @@
 // audioSync/chunkedMixSource.js
-// A MediaSource (see mediaSource.js) for a stem set: only a few seconds of each stem around the position are decoded, so
-// it is ready almost at once and holds little memory. An audio worklet (chunkMixer.worklet.js) mixes them from one
+// A MediaSource (see mediaSource.js) for a stem set: only a few seconds of each stem around the position are read and
+// decoded, so it is ready almost at once and holds little memory. An audio worklet (chunkMixer.worklet.js) mixes them from one
 // position, so the stems stay in step to the sample. Several audio elements cannot do that: they drift, and every seek
 // that pulls one back is a hole in its sound (localMixSource.js, the last resort).
 //
 // It reads AAC in MP4 (mp4Frames.js). `ready()` rejects for anything else, and the caller falls back.
 // Every part is decoded whether it is heard or not, so switching one on is only a change of gain.
-// Memory: the files, plus about 2 MB a stem for each of the few chunks held.
+// Memory: about 2 MB a stem for each of the few chunks held. The files stay where they are: a part is `{ size, read }`
+// (audioFileStore.getAudioSource). A part with `data` holds its whole file.
 
 import { getContext, loadSoundTouch, stretchDelayMs, MIN_RATE, MAX_RATE, START_LEAD_S, TIME_EVENT_MS, MAX_EXTRAPOLATE_MS } from './decodedAudioSource.js';
 import { MAX_LEVEL } from './decodedMixSource.js';
-import { readAacTrack, sliceM4a } from './mp4Frames.js';
+import { readAacTrack, readAacTrackFrom, sliceM4a, sliceM4aFrom } from './mp4Frames.js';
 import { getMasterVolume, onMasterVolume } from '../utils/masterVolume.js';
 
 export const CHUNK_SECONDS = 5;
@@ -47,7 +48,7 @@ function defaultDecode(bytes, rate) {
 
 /**
  * @param {object} spec `{ id, base, stems, mutableBase?, context?, loadStretcher?, loadMixer?, decode? }`
- *   base:  `{ id, name, type, data: ArrayBuffer, durationMs }`, whose length is the length of the whole
+ *   base:  `{ id, name, type, size, read(start, end), durationMs }` or `{ …, data: ArrayBuffer }`, whose length is the length of the whole
  *   stems: `[{ id, name, type, data, durationMs, level? }]`, off until `setPartEnabled`
  *   mutableBase: true for a set of stems with no full mix, where the base part can be switched off too
  *   context, loadStretcher, loadMixer, decode: injected for tests
@@ -114,11 +115,11 @@ export function createChunkedMixSource({ id, base, stems = [], mutableBase = fal
 
     async function decodeChunk(index) {
         const from = index * chunkLength;
-        return Promise.all(parts.map(async ({ track }) => {
+        return Promise.all(parts.map(async ({ file, track }) => {
             const left = new Float32Array(chunkLength);
             const right = new Float32Array(chunkLength);
             if (from < track.length) {
-                const slice = sliceM4a(track, from, chunkLength);
+                const slice = file.read ? await sliceM4aFrom(file, track, from, chunkLength) : sliceM4a(track, from, chunkLength);
                 const buffer = await decode(slice.bytes, fileRate);
                 // A decoder that trimmed or padded the frames would put every later sample in the wrong place
                 if (buffer.length !== slice.decodedLength) throw new Error('This device does not decode the audio in parts as expected');
@@ -326,7 +327,7 @@ export function createChunkedMixSource({ id, base, stems = [], mutableBase = fal
         /** Reads the files and decodes their first chunk. Rejects when they cannot be played in parts. */
         async ready() {
             if (node) return this.durationMs;
-            for (const p of parts) p.track = readAacTrack(p.file.data);
+            for (const p of parts) p.track = p.file.read ? await readAacTrackFrom(p.file) : readAacTrack(p.file.data);
             fileRate = parts[0].track.rate;
             if (parts.some((p) => p.track.rate !== fileRate)) throw new Error('The stems have different sample rates');
             total = parts[0].track.length;

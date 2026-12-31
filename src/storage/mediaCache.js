@@ -6,6 +6,7 @@ import { sha256 } from '../utils/sha256.js';
 
 export const CACHE_LIMIT = 1024 * 1048576;
 const CACHED = /\.(gp|gp3|gp4|gp5|gpx|pdf|mpak|m4a|mp4|mp3|aac|wav|flac|ogg|opus)$/i;
+const PLAYED_IN_PARTS = /\.(m4a|mp4)$/i;   // read a few seconds at a time (chunkedMixSource.js): downloaded whole, then served from the device
 const SMALLEST_RANGE = 1048576;   // a shorter read is not worth a question about its version, unless the caller says which it is
 
 /**
@@ -152,8 +153,12 @@ export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress =
         const work = (async () => {
             const hit = await kept(at, key, end - start);
             if (hit) { options.onBytes?.(hit.length); return hit; }
-            const all = key !== whole && await kept(at, whole, entry.size);
-            if (all) { const part = all.slice(start, end); options.onBytes?.(part.length); return part; }
+            if (key !== whole) {
+                if (PLAYED_IN_PARTS.test(path) && entry.size <= limit && !(await isKept(at, whole, entry.size))) await cached(path, { version: entry.version, size: entry.size });
+                // where the file cannot be read through a handle, the kept copy is read whole and cut
+                const part = await keptRange(at, whole, start, end) || (await kept(at, whole, entry.size))?.slice(start, end);
+                if (part) { options.onBytes?.(part.length); return part; }
+            }
             let found = entry.version;
             const bytes = await download(path, options, end - start, (v) => { found = v; });
             // changed since the version was noted: what arrived is not kept under the old one
@@ -163,6 +168,29 @@ export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress =
         })();
         busy.set(key, work);
         try { return await work; } finally { busy.delete(key); }
+    }
+
+    const isKept = async (at, key, size) => unwritten.has(key) || (await indexOf(at))[key]?.size === size;
+
+    // `end - start` bytes of the kept file `key`, read through a file handle; null when it is not kept
+    async function keptRange(at, key, start, end) {
+        if (unwritten.has(key)) return unwritten.get(key).slice(start, end);
+        const entry = (await indexOf(at))[key];
+        if (!entry) return null;
+        let file;
+        try {
+            file = await at.fs.open(`${at.root}/${key}`, { read: true });
+            await file.seek(start, 0);
+            const out = new Uint8Array(end - start);
+            for (let got = 0; got < out.length;) {
+                const n = await file.read(got ? out.subarray(got) : out);
+                if (!n) return null;   // cut off while it was written
+                got += n;
+            }
+            entry.used = Date.now();
+            inTurn(() => saveIndex(at));
+            return out;
+        } catch { return null; } finally { await file?.close(); }
     }
 
     store.read = async (path, options = {}) => {

@@ -16,7 +16,7 @@ import { watchSourceForLockScreen } from './lockScreenSource.js';
 import { createDecodedAudioSource, decodedPlaybackSupported } from './decodedAudioSource.js';
 import { readAudioDuration } from './audioDuration.js';
 import {
-    saveAudioFile, listAudioFilesForSong, getAudioFile, unlinkAudioFile, fingerprintOf, MAX_AUDIO_BYTES,
+    saveAudioFile, listAudioFilesForSong, getAudioFile, getAudioSource, unlinkAudioFile, fingerprintOf, MAX_AUDIO_BYTES,
     relinkAudioFile, recordRemovedAudio
 } from './audioFileStore.js';
 import { AUDIO_FILES_CHANGED_EVENT } from './audioBackup.js';
@@ -251,10 +251,14 @@ async function openStemSet(rec, stems, reading) {
     const nameOf = (audioId) => stems.find((m) => m.audioId === audioId)?.label || 'Stem';
     const others = (await Promise.all(stems.filter((m) => m.audioId !== rec.id).map(async (m) => {
         const r = await reading.get(m.audioId);
-        return r && { id: m.audioId, name: nameOf(m.audioId), type: r.type, data: r.data, durationMs: r.durationMs };
+        return r && { id: m.audioId, name: nameOf(m.audioId), type: r.type, size: r.size, read: r.read, durationMs: r.durationMs };
     }))).filter(Boolean);
     if (!others.length) return null;
-    const spec = { lead: { id: rec.id, name: nameOf(rec.id), type: rec.type, data: rec.data, durationMs: rec.durationMs }, others };
+    const spec = { lead: { id: rec.id, name: nameOf(rec.id), type: rec.type, size: rec.size, read: rec.read, durationMs: rec.durationMs }, others };
+    // Only the chunked source reads in parts: the others take each file whole, which is read when one of them is tried
+    const whole = async (part) => ({ ...part, read: undefined, data: (await getAudioFile(part.id))?.data });
+    let loaded = null;
+    const wholeSpec = () => (loaded ||= (async () => ({ lead: await whole(spec.lead), others: await Promise.all(others.map(whole)) }))());
     const slot = state.currentSlot || 'original';
     const applyState = async (source) => {
         await source.ready();
@@ -267,19 +271,20 @@ async function openStemSet(rec, stems, reading) {
     if (!forceElement && decodedPlaybackSupported()) {
         // In chunks first: ready after a few seconds of each stem. Decoding the whole set is for what chunks cannot read.
         for (const create of [createChunkedStemSource, createStemSource]) {
-            const decoded = create(spec);
+            let decoded = null;
             try {
+                decoded = create(create === createChunkedStemSource ? spec : await wholeSpec());
                 await applyState(decoded);
                 decoded.preload?.(); // not awaited: the muted parts are decoded behind, ready for the other sounds
                 return decoded;
             } catch (e) {
                 console.warn('[Audio File] could not open the stems this way:', e.message);
-                decoded.destroy();
+                decoded?.destroy();
             }
         }
     }
 
-    const streaming = createStreamingStemSource(spec);
+    const streaming = createStreamingStemSource(await wholeSpec());
     try {
         await applyState(streaming);
         return streaming;
@@ -303,20 +308,25 @@ function ensureSource() {
     const run = (async () => {
         try {
             // the stems are read side by side with the lead file: in a server library each is a download
-            const reading = new Map((stemsOfFile(id) || []).filter((m) => m.audioId !== id).map((m) => [m.audioId, getAudioFile(m.audioId)]));
+            const reading = new Map((stemsOfFile(id) || []).filter((m) => m.audioId !== id).map((m) => [m.audioId, getAudioSource(m.audioId)]));
             reading.forEach((p) => p.catch(() => {}));   // openStemSet takes the error
-            const rec = await getAudioFile(id);
+            const stems = stemsOfFile(id);
+            // a stem set is played from the files where they are; a file on its own is read whole
+            let rec = await (stems ? getAudioSource(id) : getAudioFile(id));
             if (!rec) {
                 await refreshFiles();
                 return false;
             }
-            const stems = stemsOfFile(id);
-            const source = (stems && await openStemSet({ id, ...rec }, stems, reading)) || await openAudioSource(
-                { id, name: rec.name, type: rec.type, data: rec.data, durationMs: rec.durationMs },
-                { onError: setStatus }
-            );
+            let source = stems && await openStemSet({ ...rec, id }, stems, reading);
+            if (!source) {
+                if (stems) rec = await getAudioFile(id);
+                source = rec && await openAudioSource(
+                    { id, name: rec.name, type: rec.type, data: rec.data, durationMs: rec.durationMs },
+                    { onError: setStatus }
+                );
+            }
             if (!source) return false;
-            const { data, ...meta } = rec;
+            const { data, read, ...meta } = rec;
             if (state.currentId !== id) {
                 source.destroy();
                 return false;

@@ -11,7 +11,7 @@ const packets = Array.from({ length: Math.ceil(30 * RATE / 1024) }, () => new Ui
 const data = muxM4a({ packets, setup: Uint8Array.of(0x12, 0x10), delay: 0, length: 30 * RATE }).buffer;
 
 /** A source with the real mixer behind a stand-in context. Every decoded sample of every part is 0.25. */
-async function make({ contextRate = RATE, decode } = {}) {
+async function make({ contextRate = RATE, decode, part = { data } } = {}) {
     const gainNode = () => ({ gain: { value: 1 }, connect() {}, disconnect() {} });
     const ctx = { currentTime: 0, sampleRate: contextRate, state: 'running', destination: {}, createGain: gainNode, resume: async () => {} };
     const sent = [];
@@ -19,7 +19,7 @@ async function make({ contextRate = RATE, decode } = {}) {
     const mixer = new globalThis.ChunkMixer((m) => node.port.onmessage({ data: m }), contextRate);
     node = { port: { postMessage: (m) => { sent.push(m); mixer.message(m); } }, connect() {}, disconnect() {} };
     const source = createChunkedMixSource({
-        id: 'a', base: { id: 'a', name: 'A', data }, stems: [{ id: 'b', name: 'B', data }], mutableBase: true, context: ctx,
+        id: 'a', base: { id: 'a', name: 'A', ...part }, stems: [{ id: 'b', name: 'B', ...part }], mutableBase: true, context: ctx,
         loadStretcher: async () => null, loadMixer: async () => () => node,
         decode: decode || (async (bytes) => {
             // as long as the slice has frames, which its stsz box says
@@ -51,6 +51,18 @@ test('every part that is on is heard, from one position, across chunk boundaries
     assert.ok(Math.abs(out[BLOCK - 1] - 0.5) < 1e-4);
     assert.ok(Math.abs(source.getTimeMs() / 1000 - (CHUNK_SECONDS * 2 + 1)) < 0.1);
     assert.ok(mixer.chunks.size <= 4, `holds ${mixer.chunks.size} chunks`);
+    source.destroy();
+});
+
+test('parts that are read in ranges play the same, and are never read whole', async () => {
+    const sizes = [];
+    const part = { size: data.byteLength, read: async (start, end) => { sizes.push(end - start); return new Uint8Array(data.slice(start, end)); } };
+    const { source, run } = await make({ part });
+    await source.setPartEnabled('b', true);
+    await source.play();
+    const out = await run(CHUNK_SECONDS + 1);
+    assert.ok(Math.abs(out[BLOCK - 1] - 0.5) < 1e-4);
+    assert.ok(Math.max(...sizes) < data.byteLength, `read ${Math.max(...sizes)} of ${data.byteLength} at once`);
     source.destroy();
 });
 

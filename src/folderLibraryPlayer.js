@@ -9,6 +9,7 @@
 //   * every other localStorage entry a path key would make stays in memory for the session (`keyStorage`), so no per-key record is made.
 // Flag off: `pathPlayerKey` is null, no key carries the mark, and every function here answers "not a path key" at once, so the
 // callers' old code runs unchanged. The word for the person is "mapping"; on disk and in code it stays sync.
+import { blobSource } from './audioSync/blobSource.js';
 import { isSyncStub } from './storage/packSyncs.js';
 import { SLOTS, partOfRole } from './audioSync/slots.js';
 import { pathLibrary, getFolderLibrary, isLibraryPath } from './folderLibraryPath.js';
@@ -369,7 +370,8 @@ export async function pathAudioFile(id, opts = {}) {
     return holdForSongLoad(title, () => readPathAudio(id, opts));
 }
 
-async function readPathAudio(id, { openPack }) {
+/** Where a path audio id points: its song, its file and its record without the bytes. */
+function locatePathAudio(id) {
     const ref = parsePathAudioId(id);
     const ctx = ref && ctxOfPath(ref.path);
     if (!ctx) return null;
@@ -380,9 +382,12 @@ async function readPathAudio(id, { openPack }) {
     const meta = { id, name: baseName(src.path), type: mimeOf(src.path), size: 0, durationMs: null, fingerprint: src.sha256 || '', peaks: null, songKeys: [], savedAt: 0 };
     const claim = (slash < 0 ? rec.provenance : rec.stemGroup?.stems?.find((x) => x.path === src.path)?.provenance) || rec.provenance;   // how it came to be (provenance.js)
     if (claim) meta.provenance = claim;
-    // the file in the song folder first; else the entry of a pack that holds the recording (a source with a hash is keyed by its hash, so the pack comes from the origins)
+    return { ctx, rec, src, meta };
+}
+
+/** The entry of one of the song's packs that holds the recording, or null. */
+async function packedAudio({ ctx, rec, src }, openPack) {
     let bytes = null;
-    try { bytes = await ctx.lib.readFile?.(`${ctx.path}/${src.path}`); } catch { bytes = null; }
     if (!bytes) {
         for (const o of rec.origins.filter((x) => x.kind === 'pack')) {
             try {
@@ -405,10 +410,40 @@ async function readPathAudio(id, { openPack }) {
             }
         }
     }
+    return bytes;
+}
+
+async function readPathAudio(id, { openPack }) {
+    const at = locatePathAudio(id);
+    if (!at) return null;
+    const { ctx, src, meta } = at;
+    // the file in the song folder first; else the entry of a pack that holds the recording (a source with a hash is keyed by its hash, so the pack comes from the origins)
+    let bytes = null;
+    try { bytes = await ctx.lib.readFile?.(`${ctx.path}/${src.path}`); } catch { bytes = null; }
+    bytes ||= await packedAudio(at, openPack);
     if (!bytes) return null;
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
     const data = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
     return { ...meta, size: data.byteLength, data };
+}
+
+/**
+ * `pathAudioFile` with `size` and `read(start, end)` in place of `data`: a file in the song folder is read where it is.
+ * A recording only a pack holds is read whole once. Null for a file that is not there.
+ */
+export function pathAudioSource(id, opts = {}) {
+    const ref = parsePathAudioId(id);
+    const title = ref ? ref.path.slice(ref.path.lastIndexOf('/') + 1) : '';
+    return holdForSongLoad(title, async () => {
+        const at = locatePathAudio(id);
+        if (!at) return null;
+        const { ctx, src, meta } = at;
+        let file = null;
+        try { file = await ctx.lib.fileSource?.(`${ctx.path}/${src.path}`); } catch { file = null; }
+        if (file) return { ...meta, size: file.size, read: file.read };
+        const bytes = await packedAudio(at, opts.openPack);
+        return bytes ? { ...meta, ...blobSource(bytes) } : null;
+    });
 }
 
 /**

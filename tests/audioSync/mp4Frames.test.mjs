@@ -1,7 +1,7 @@
 // tests/audioSync/mp4Frames.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readAacTrack, sliceM4a, FRAME } from '../../src/audioSync/mp4Frames.js';
+import { readAacTrack, readAacTrackFrom, sliceM4a, sliceM4aFrom, FRAME } from '../../src/audioSync/mp4Frames.js';
 import { muxM4a } from '../../src/audioSync/aacFile.js';
 
 const setup = Uint8Array.of(0x12, 0x10); // AAC LC, 44.1 kHz, stereo
@@ -42,4 +42,20 @@ test('a slice at the start has the priming before it, and one at the end is shor
 
 test('what is not AAC in MP4 is refused', () => {
     assert.throws(() => readAacTrack(new TextEncoder().encode('ID3 not an mp4 file at all').buffer), /not an MP4/);
+});
+
+test('a file read in ranges gives the same track and slices, without its audio being read at the start', async () => {
+    const data = file();
+    const asked = [];
+    const source = { size: data.byteLength, read: async (start, end) => { asked.push([start, end]); return new Uint8Array(data, start, end - start); } };
+    const whole = readAacTrack(data);
+    const track = await readAacTrackFrom(source);
+    assert.deepEqual({ ...track, data: undefined }, { ...whole, data: undefined });
+    const audio = packets.reduce((n, p) => n + p.length, 0);
+    assert.ok(asked.reduce((n, [a, b]) => n + b - a, 0) < data.byteLength - audio + 64);
+    for (const from of [0, 20000, length - 100]) {
+        const a = sliceM4a(whole, from, 5000), b = await sliceM4aFrom(source, track, from, 5000);
+        assert.deepEqual(new Uint8Array(b.bytes), new Uint8Array(a.bytes));
+        assert.deepEqual([b.skip, b.take, b.decodedLength], [a.skip, a.take, a.decodedLength]);
+    }
 });

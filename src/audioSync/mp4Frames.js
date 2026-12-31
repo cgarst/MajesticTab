@@ -24,7 +24,7 @@ function soundTrack(view, u8, moov) {
 }
 
 /** The byte position and size of every frame. */
-function frameTable(view, u8, stbl) {
+function frameTable(view, u8, stbl, fileSize) {
     const stsz = must(child(view, u8, stbl, 'stsz'), 'no frame sizes');
     const fixed = view.getUint32(stsz.body + 4);
     const count = must(view.getUint32(stsz.body + 8), 'no frames');
@@ -47,7 +47,7 @@ function frameTable(view, u8, stbl) {
             let at = chunkAt(c);
             for (let i = 0; i < perChunk && frame < count; i++, frame++) {
                 const size = fixed || view.getUint32(stsz.body + 12 + 4 * frame);
-                must(at + size <= u8.length, 'the file is cut short');
+                must(at + size <= fileSize, 'the file is cut short');
                 offsets[frame] = at;
                 sizes[frame] = size;
                 at += size;
@@ -81,16 +81,8 @@ function trimOf(view, u8, moov, trak, rate) {
     return { priming: 0, length: null };
 }
 
-/**
- * The AAC track of an .m4a / .mp4 file: `{ data, rate, channels, setup, offsets, sizes, count, priming, length }`.
- * Throws for anything that cannot be decoded in parts (not AAC LC in MP4, fragmented, several edits).
- */
-export function readAacTrack(data) {
-    const u8 = new Uint8Array(data);
-    const view = new DataView(data);
-    must(u8.length > 16 && typeAt(u8, 4) === 'ftyp', 'not an MP4 file');
-    const moov = must(child(view, u8, { body: 0, end: u8.length }, 'moov'), 'no movie box');
-    const { trak, mdia } = must(soundTrack(view, u8, moov), 'no sound track');
+/** The track that the movie box `moov` of `u8` describes, in a file of `size` bytes. */
+function trackOf(view, u8, moov, size) {    const { trak, mdia } = must(soundTrack(view, u8, moov), 'no sound track');
     const stbl = must(child(view, u8, child(view, u8, mdia, 'minf'), 'stbl'), 'no sample table');
     const stsd = must(child(view, u8, stbl, 'stsd'), 'no sample description');
     const entry = stsd.body + 8;
@@ -107,26 +99,82 @@ export function readAacTrack(data) {
     const rate = timescaleOf(view, u8, child(view, u8, mdia, 'mdhd'));
     must(rate >= 8000 && rate <= 48000, 'an unusual sample rate');
 
-    const table = frameTable(view, u8, stbl);
+    const table = frameTable(view, u8, stbl, size);
     const trim = trimOf(view, u8, moov, trak, rate);
     const most = table.count * FRAME - trim.priming;
     const length = Math.min(trim.length || most, most);
     must(length > 0, 'it is empty');
-    return { data, rate, channels, setup, ...table, priming: trim.priming, length };
+    return { rate, channels, setup, ...table, priming: trim.priming, length };
+}
+
+/**
+ * The AAC track of an .m4a / .mp4 file: `{ data, rate, channels, setup, offsets, sizes, count, priming, length }`.
+ * Throws for anything that cannot be decoded in parts (not AAC LC in MP4, fragmented, several edits).
+ */
+export function readAacTrack(data) {
+    const u8 = new Uint8Array(data);
+    const view = new DataView(data);
+    must(u8.length > 16 && typeAt(u8, 4) === 'ftyp', 'not an MP4 file');
+    const moov = must(child(view, u8, { body: 0, end: u8.length }, 'moov'), 'no movie box');
+    return { data, ...trackOf(view, u8, moov, u8.length) };
+}
+
+/** The same for a file that is read in ranges, `{ size, read(start, end) }`: only its movie box is read. No `data`. */
+export async function readAacTrackFrom({ size, read }) {
+    let at = 0;
+    while (at + 8 <= size) {
+        const head = await read(at, Math.min(size, at + 16));
+        const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+        const type = typeAt(head, 4);
+        must(at > 0 || type === 'ftyp', 'not an MP4 file');
+        let length = view.getUint32(0);
+        let header = 8;
+        if (length === 1) { length = Number(view.getBigUint64(8)); header = 16; }
+        else if (length === 0) length = size - at;
+        must(length >= header && at + length <= size, 'the file is cut short');
+        if (type === 'moov') {
+            const box = (await read(at, at + length)).slice();   // its own buffer, read from position 0
+            return trackOf(new DataView(box.buffer), box, { body: header, end: box.length }, size);
+        }
+        at += length;
+    }
+    return must(null, 'no movie box');
+}
+
+/** Which frames give samples `from` to `from + count`. */
+function framesFor(track, from, count) {
+    const take = Math.max(0, Math.min(count, track.length - from));
+    const start = from + track.priming;
+    const first = Math.max(0, Math.floor(start / FRAME) - PREROLL_FRAMES);
+    const last = Math.min(track.count, Math.ceil((start + take) / FRAME) + TAIL_FRAMES);
+    return { take, start, first, last };
 }
 
 /**
  * A small .m4a holding the frames that give samples `from` to `from + count` of the track. Decoding it gives
  * `decodedLength` samples, of which the wanted ones start at `skip` (`take` of them: fewer at the end of the track).
+ * `data` holds the file from position `base` on: the whole file unless `sliceM4aFrom` read a part.
  */
-export function sliceM4a(track, from, count) {
-    const take = Math.max(0, Math.min(count, track.length - from));
-    const start = from + track.priming;
-    const first = Math.max(0, Math.floor(start / FRAME) - PREROLL_FRAMES);
-    const last = Math.min(track.count, Math.ceil((start + take) / FRAME) + TAIL_FRAMES);
+export function sliceM4a(track, from, count, data = track.data, base = 0) {
+    const { take, start, first, last } = framesFor(track, from, count);
     const packets = [];
-    for (let i = first; i < last; i++) packets.push(new Uint8Array(track.data, track.offsets[i], track.sizes[i]));
+    for (let i = first; i < last; i++) packets.push(new Uint8Array(data, track.offsets[i] - base, track.sizes[i]));
     const decodedLength = packets.length * FRAME;
     const bytes = muxM4a({ packets, setup: track.setup, delay: 0, length: decodedLength, rate: track.rate, channels: track.channels });
     return { bytes: bytes.buffer, decodedLength, skip: start - first * FRAME, take };
+}
+
+/** `sliceM4a` for a track of `readAacTrackFrom`: reads just the stretch of `source` that holds those frames. */
+export async function sliceM4aFrom(source, track, from, count) {
+    const { first, last } = framesFor(track, from, count);
+    let low = Infinity, high = 0;
+    for (let i = first; i < last; i++) {
+        low = Math.min(low, track.offsets[i]);
+        high = Math.max(high, track.offsets[i] + track.sizes[i]);
+    }
+    if (!(high > low)) return sliceM4a(track, from, count, new ArrayBuffer(0));
+    const read = await source.read(low, high);
+    if (read.byteLength !== high - low) throw new Error('Cannot read this audio in parts: the file is cut short');
+    const data = read.byteOffset === 0 && read.byteLength === read.buffer.byteLength ? read.buffer : read.slice().buffer;
+    return sliceM4a(track, from, count, data, low);
 }

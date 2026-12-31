@@ -107,7 +107,8 @@ export function resetLevels(songKey, slot, storage = keyStorage) {
 }
 
 /**
- * Builds the mixing source of a stem set. `lead` and each of `others` are `{ id, name, type, data, durationMs }`; the lead
+ * Builds the mixing source of a stem set. `lead` and each of `others` are `{ id, name, type, data, durationMs }` (the chunked
+ * source takes `size` and `read(start, end)` instead of `data`); the lead
  * keeps the clock. Every part starts switched off: the caller applies the muted list with `applyMutes`.
  */
 export function createStemSource({ lead, others }, options = {}) {

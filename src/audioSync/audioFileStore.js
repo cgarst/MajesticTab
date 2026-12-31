@@ -16,9 +16,10 @@ export const MAX_AUDIO_BYTES = 250 * 1024 * 1024;
 const FINGERPRINT_BYTES = 1024 * 1024;
 
 import { cleanProvenance } from '../provenance.js';
-import { isPathKey, isPathAudioId, pathAudioList, pathAudioFile, pathSaveAudio } from '../folderLibraryPlayer.js';
+import { isPathKey, isPathAudioId, pathAudioList, pathAudioFile, pathAudioSource, pathSaveAudio } from '../folderLibraryPlayer.js';
 import { libraryHere } from '../libraryHere.js';
 import { isPackKey } from '../mpakSession.js';
+import { blobSource } from './blobSource.js';
 
 let dbPromise = null;
 
@@ -158,7 +159,7 @@ export async function listAudioFilesForSong(songKey) {
 }
 
 export async function getAudioMeta(id) {
-    if (isPathAudioId(id)) { const f = await pathAudioFile(id); if (!f) return null; const { data, ...meta } = f; return meta; }
+    if (isPathAudioId(id)) { const f = await pathAudioSource(id); if (!f) return null; const { read, ...meta } = f; return meta; }
     const rec = await request('readonly', s => s.get(id));
     return rec ? stripData(rec) : null;
 }
@@ -167,6 +168,18 @@ export async function getAudioMeta(id) {
 export async function getAudioFile(id) {
     if (isPathAudioId(id)) return pathAudioFile(id);   // folder library: the file in the song folder, or an entry of one of its packs read in place
     return (await request('readonly', s => s.get(id))) || null;
+}
+
+/**
+ * The record with `size` and `read(start, end) -> Promise<Uint8Array>` in place of `data`, so a player can take the file
+ * in parts and never hold it whole. Null for a file that is not there.
+ */
+export async function getAudioSource(id) {
+    if (isPathAudioId(id)) return pathAudioSource(id);
+    const rec = await request('readonly', s => s.get(id));
+    if (!rec) return null;
+    const { data, ...meta } = rec;
+    return { ...meta, ...blobSource(data) };
 }
 
 export async function linkAudioFile(id, songKey) {

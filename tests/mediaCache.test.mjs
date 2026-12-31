@@ -145,3 +145,30 @@ test('media cache: files fetched ahead by something else are waited for, taken o
     await t.store.fetchAhead('A/', async ({ files }) => { again = files; return async () => false; });
     assert.equal(again, null, 'all are kept, so nothing is asked for');
 });
+
+test('media cache: audio played in parts is downloaded once and read from the kept file a stretch at a time', async () => {
+    const fs = memoryFs();
+    let wholeReads = 0, opened = 0;
+    const readFile = fs.readFile;
+    fs.readFile = async (p) => { wholeReads++; return readFile(p); };
+    fs.open = async (p) => {
+        const data = await readFile(p);
+        let at = 0;
+        opened++;
+        return {
+            seek: async (to) => { at = to; },
+            read: async (buf) => { const part = data.subarray(at, at + Math.min(buf.length, 1000)); buf.set(part); at += part.length; return part.length || null; },
+            close: async () => {},
+        };
+    };
+    const t = await setup({ fs });
+    await t.store.write('A/1.m4a', bytesOf(MB, 1));
+    const { version } = await t.store.stat('A/1.m4a');
+    const part = (start, end) => t.store.read('A/1.m4a', { range: { start, end }, version, size: MB });
+    assert.deepEqual(await part(10, 5000), bytesOf(MB, 1).slice(10, 5000));
+    await t.cache.idle();
+    assert.deepEqual(await part(MB - 4000, MB), bytesOf(MB, 1).slice(MB - 4000));
+    assert.equal(t.reads(), 4, 'the file once, in its four pieces');
+    assert.ok(opened > 0);
+    assert.equal(wholeReads, 0, 'the kept copy is never read whole');
+});
