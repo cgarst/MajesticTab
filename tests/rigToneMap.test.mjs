@@ -42,3 +42,9 @@ test('Guitar Pro 7 sound changes are read with their names', () => {
     assert.equal(sounds[0].name, 'Dist');
     assert.deepEqual(sounds.changes, [{ bar: 4, name: 'Clean' }]);
 });
+
+test('a rhythm part stays rhythm under a solo, and a lead part still plays riffs', () => {
+    const solo = [bar({ section: 'Guitar Solo' })];
+    assert.deepEqual(slots(track(solo, { name: 'Rhythm Guitar' })), [RHYTHM]);
+    assert.deepEqual(slots(track([bar(), bar({ notes: shred })], { name: 'Lead Guitar' })), [RHYTHM, LEAD]);
+});

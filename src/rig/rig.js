@@ -132,12 +132,19 @@ function correct(next) {
     followed = null;
 }
 
+/** The guitar the reader is showing. Vocal parts are often written on strings too, so a guitar sound goes first. */
+function shownGuitar(score) {
+    const strings = (t) => t && !t.isPercussion && t.staves?.some((s) => !s.isPercussion && (s.tuning?.length || 0) >= 6);
+    const sounds = (t) => strings(t) && (t.originalProgram ?? t.playbackInfo?.program) >= 24 && (t.originalProgram ?? t.playbackInfo?.program) <= 31;
+    const shown = (window.gpApi?.tracks || []).filter(strings);
+    return shown.find(sounds) || shown[0] || score.tracks?.find(sounds) || score.tracks?.find(strings) || null;
+}
+
 /** The map for the guitar on screen, rebuilt when the tab or the track changes. Null for no tab, or for bass. */
 function toneMap() {
     const score = fretboardController?.activeScore;
     if (!score || !fretboardController.isScoreAvailable) return null;
-    const guitar = (t) => t && !t.isPercussion && t.staves?.some((s) => !s.isPercussion && (s.tuning?.length || 0) >= 6);
-    const track = (fretboardController.visibleTracks || []).find(guitar) || score.tracks?.find(guitar);
+    const track = shownGuitar(score);
     if (!track) return null;
     if (tone?.score !== score || tone.track !== track) {
         const timeline = getScoreContext()?.timeline;
@@ -176,15 +183,14 @@ function songParts() {
     const current = toneMap();
     if (!current) return null;
     const fixed = corrections();
-    return { ranges: ranges(current.map, fixed), fixed: Object.keys(fixed).length > 0 };
+    return { track: current.track.name, ranges: ranges(current.map, fixed), fixed: Object.keys(fixed).length > 0 };
 }
 
 /** The open strings of the tab's first shown guitar, lowest first. */
 function tabTuning() {
     const score = fretboardController?.activeScore;
     if (!score || !fretboardController.isScoreAvailable) return null;
-    const tracks = [...(fretboardController.visibleTracks || []), ...(score.tracks || [])];
-    for (const track of tracks) {
+    for (const track of [shownGuitar(score)]) {
         const staff = track?.staves?.find((s) => !s.isPercussion);
         const notes = staff?.stringTuning?.tunings?.length ? staff.stringTuning.tunings : staff?.tuning;
         if (notes?.length >= 6) return [...notes].reverse();

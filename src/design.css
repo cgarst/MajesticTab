@@ -6859,9 +6859,10 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 .rig-segs { display: flex; flex-wrap: wrap; gap: 4px; }
 .rig-modal-body .rig-seg { min-width: 88px; min-height: 44px; padding: 0 12px; background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .rig-modal-body .rig-seg[aria-pressed="true"] { background: color-mix(in srgb, var(--ink) 15%, transparent); }
-.rig-timeline { display: flex; gap: 3px; margin: 4px 0; }
-.rig-timeline span { display: flex; flex-direction: column; min-width: 0; padding: 6px 10px; border-radius: var(--r-control); background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); white-space: nowrap; overflow: hidden; }
-.rig-timeline small { color: var(--ink2); overflow: hidden; text-overflow: ellipsis; }
+.rig-timeline { display: flex; gap: 1px; margin: 4px 0; min-height: 56px; }
+.rig-timeline span { display: flex; flex-direction: column; min-width: 0; padding: 6px 0; border-radius: var(--r-control); background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); white-space: nowrap; overflow: hidden; }
+.rig-timeline b, .rig-timeline small { padding-inline: 8px; overflow: hidden; text-overflow: ellipsis; }
+.rig-timeline small { color: var(--ink2); }
 .rig-heading { font-family: var(--font-display); font-size: 22px; color: var(--ink); margin: 16px 0 4px; }
 .rig-sound { gap: 16px; max-width: 520px; }
 .rig-field { display: flex; flex-direction: column; gap: 4px; margin: 0; color: var(--ink2); }

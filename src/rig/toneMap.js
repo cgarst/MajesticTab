@@ -77,9 +77,15 @@ export function classify(track) {
         else if (RHYTHM_WORDS.test(words)) marked = null;
 
         if (gain === 'clean') return { slot: CLEAN, why: gainWhy, section };
+        // A part called rhythm keeps playing rhythm under someone else's solo; only a note above its own staff says not
+        if (trackRole === 'rhythm' && !LEAD_WORDS.test(words)) return { slot: RHYTHM, why: 'track name', section };
         if (marked || soundRole) return { slot: LEAD, why: marked ? 'marked as a solo' : 'sound name', section };
-        if (trackRole) return { slot: trackRole === 'lead' ? LEAD : RHYTHM, why: 'track name', section };
         const role = roleOfNotes(bar.notes);
+        // A part called lead plays riffs too: palm mutes and chords are still rhythm
+        if (trackRole === 'lead') {
+            const riff = bar.notes?.palmMute > 0.3 || bar.notes?.chords > 0.4;
+            return { slot: role === null ? null : riff ? RHYTHM : LEAD, why: riff ? 'guessed from the notes' : 'track name', section };
+        }
         // An empty bar keeps whatever came before
         return { slot: role === null ? null : role === 'lead' ? LEAD : RHYTHM, why: 'guessed from the notes', section };
     });

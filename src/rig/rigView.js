@@ -120,7 +120,20 @@ function songView({ settings, parts, tuningNote, width }) {
     let list = '';
     if (settings.auto && !parts) list = '<p class="rig-note">Open a guitar tab to see its parts.</p>';
     else if (settings.auto) {
-        list = `${width >= 600 ? `<div class="rig-timeline" aria-hidden="true">${parts.ranges.map((r) => `<span style="flex:${r.to - r.from + 1} 1 0"><b>${esc(name(r.slot))}</b><small>${esc(title(r))}</small></span>`).join('')}</div>` : ''}
+        const bars = parts.ranges[parts.ranges.length - 1]?.to || 1;
+        const stretches = parts.ranges.reduce((all, r) => {
+            const last = all[all.length - 1];
+            if (last?.slot === r.slot) last.to = r.to; else all.push({ ...r });
+            return all;
+        }, []);
+        // A short stretch has no room for words: its tooltip says them
+        const block = (r) => {
+            const span = r.to - r.from + 1;
+            const words = span / bars >= 0.07 ? `<b>${esc(name(r.slot))}</b><small>${esc(title(r))}</small>` : '';
+            return `<span style="flex:${span} 1 0" title="${esc(`${name(r.slot)}: bars ${r.from} to ${r.to}`)}">${words}</span>`;
+        };
+        list = `<p class="rig-note">Following ${esc(parts.track)}</p>
+          ${width >= 600 ? `<div class="rig-timeline" aria-hidden="true">${stretches.map(block).join('')}</div>` : ''}
           ${parts.ranges.map((r) => `<div class="rig-row"><span>${esc(title(r))} <small>${esc(detail(r))}</small></span>
             <span class="rig-segs" role="group" aria-label="Preset for ${esc(title(r))}">${SLOTS.map((_, i) => `<button type="button" class="rig-seg" data-part="${r.from}.${r.to}.${i}" data-f="part.${r.from}.${i}" aria-pressed="${r.slot === i}">${esc(name(i))}</button>`).join('')}</span></div>`).join('')}
           ${parts.fixed ? '<div><button type="button" class="btn btn-sm btn-theme-outline" data-reset-map data-f="resetmap">Reset to automatic</button></div>' : ''}`;
