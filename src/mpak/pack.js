@@ -340,13 +340,14 @@ export function placeBarTimes(sync, playedBars) {
  * stream(path), range(path) }:
  *   score        the primary score file's bytes (or null when it uses externalPath and no externalScore was provided/resolved)
  *   scoreBytes(id)  the same for any score or alternate by its id
+ *   readScore(id)   the same, read from the archive now when `scores: false` left it there
  *   beats(id)   the recording's beat file (beats and sections), resolved on its own timeline (section 7), or null
  *   sync(id, scoreId)   the recording's sync points for a score (default: the primary), resolved on its own timeline (section 9), or null
  *   file(path) one entry read whole; stream(path) one entry as chunks; range(path) a Stored entry's {start, end} in the archive
  */
-export async function openMpak(source, { limits, externalScore } = {}) {
+export async function openMpak(source, { limits, externalScore, scores = true } = {}) {
     const pack = await newPack();
-    const { ok, bytes } = await pack.read({ op: 'open', limits }, source);
+    const { ok, bytes } = await pack.read({ op: 'open', limits, scores }, source);
     const blob = ([at, length]) => bytes.slice(at, at + length);
     const json = (range) => JSON.parse(decoder.decode(blob(range)));
     const manifest = json(ok.manifest);
@@ -381,12 +382,22 @@ export async function openMpak(source, { limits, externalScore } = {}) {
 
     const byName = new Map(ok.entries.map((e) => [e.name, e]));
     const need = (path) => { const e = byName.get(path); if (!e) throw new MpakError(`missing entry ${path}`); return e; };
+    const readScore = async (id) => {
+        const held = scoreBytes.get(id);
+        const score = manifest.scores.flatMap((x) => [x, ...(x.alternates || [])]).find((x) => x.id === id);
+        if (held || !score?.path) return held ?? null;
+        const data = await readEntry(source, need(score.path), { limits });
+        const { sha256 } = await import('../utils/sha256.js');
+        if (await sha256(data) !== score.sha256) warnings.push(`score sha256 mismatch: ${score.path}`);
+        return data;
+    };
     return {
         manifest,
         entries: ok.entries.map((e) => e.name),
         warnings,
         score: scoreBytes.get(primary.id),
         scoreBytes: (id) => scoreBytes.get(id) ?? null,
+        readScore,
         sync: (id, scoreId = primary.id) => shared.ask({ op: 'resolveSync', recordings, own: syncs.get(scoreId) || {}, id }).ok,
         beats: (id) => shared.ask({ op: 'resolveBeats', recordings, own: beatFiles, id }).ok,
         defaultRecording: () => recordings[0] || null,

@@ -127,7 +127,7 @@ fn read_op(op: &str, q: &Value, source: Fed, out: &mut Vec<u8>) -> R<Value> {
         }
         "summary" => read_pack_summary(source)?,
         _ => {
-            let opened = open_mpak_with(source, &limits, true)?;
+            let opened = open_mpak_with(source, &limits, true, q.get("scores") != Some(&Value::Bool(false)))?;
             let kept = opened.kept;
             let scores: Vec<Value> = kept
                 .scores

@@ -82,8 +82,9 @@ export async function packScoreDetails(data) {
         const { unpackMpak } = await import('./mpak.js');
         const u = await unpackMpak(new File([data], 'pack.mpak'));
         const unzip = globalThis.fflate?.unzipSync;
-        for (const { score, file } of [{ score: u.score, file: u.tabFile }, ...(u.otherScores || [])]) {
-            if (!score?.sha256 || !file || !GP_FORMAT.test(score.format || '')) continue;
+        for (const { score, file: read, open } of [{ score: u.score, file: u.tabFile }, ...(u.otherScores || [])]) {
+            if (!score?.sha256 || !GP_FORMAT.test(score.format || '')) continue;
+            const file = read || await open();
             const details = {};
             const meta = await detectFileMetadata(file, file.name).catch(() => null);
             if (meta?.primaryTuning) {

@@ -53,11 +53,12 @@ impl<S: ByteSource> Opened<S> {
         self.entries.iter().any(|e| e.name == path)
     }
     /// The scores, sync and beat files are read next: a source that is far away is asked for them together.
-    fn prefetch_files(&mut self) {
+    fn prefetch_files(&mut self, scores: bool) {
         let mut wanted: Vec<(&str, u64)> = Vec::new();
         let empty = Obj::new();
         let m = self.manifest.as_object().unwrap_or(&empty);
-        for t in arr(m, "scores").iter().filter_map(Value::as_object).flat_map(|x| std::iter::once(x).chain(arr(x, "alternates").iter().filter_map(Value::as_object))) {
+        let scores = if scores { arr(m, "scores") } else { &[] };
+        for t in scores.iter().filter_map(Value::as_object).flat_map(|x| std::iter::once(x).chain(arr(x, "alternates").iter().filter_map(Value::as_object))) {
             wanted.extend(s(t, "path").map(|p| (p, u64::MAX)));
         }
         for r in arr(m, "recordings").iter().filter_map(Value::as_object) {
@@ -134,11 +135,12 @@ fn arr<'a>(o: &'a Obj, k: &str) -> &'a [Value] {
 }
 
 pub fn open_mpak<S: ByteSource>(source: S) -> R<Opened<S>> {
-    open_mpak_with(source, &LIMITS, false)
+    open_mpak_with(source, &LIMITS, false, true)
 }
 
-/// `keep` holds on to the scores' bytes and the sync and beat files (`kept`).
-pub fn open_mpak_with<S: ByteSource>(mut source: S, limits: &Limits, keep: bool) -> R<Opened<S>> {
+/// `keep` holds on to the scores' bytes and the sync and beat files (`kept`). Without `read_scores` the scores inside the archive are
+/// only looked up, not read: their hashes are then for the caller to check when it reads one.
+pub fn open_mpak_with<S: ByteSource>(mut source: S, limits: &Limits, keep: bool, read_scores: bool) -> R<Opened<S>> {
     let entries = read_directory_with(&mut source, limits)?;
     let Some(me) = entries.iter().find(|e| e.name == "manifest.json").cloned() else { return msg("missing manifest.json") };
     let mbytes = read_entry_with(&mut source, &me, limits.max_manifest, limits)?;
@@ -165,7 +167,7 @@ pub fn open_mpak_with<S: ByteSource>(mut source: S, limits: &Limits, keep: bool)
     if keep {
         opened.kept.manifest_bytes = mbytes;
     }
-    opened.prefetch_files();
+    opened.prefetch_files(read_scores);
     let m = manifest.as_object().unwrap();
     let scores = arr(m, "scores");
     let mut warnings: Vec<String> = Vec::new();
@@ -174,17 +176,20 @@ pub fn open_mpak_with<S: ByteSource>(mut source: S, limits: &Limits, keep: bool)
     for t in scores.iter().filter_map(Value::as_object).flat_map(|x| std::iter::once(x).chain(arr(x, "alternates").iter().filter_map(Value::as_object))) {
         let mut read = ScoreRead { id: s(t, "id").unwrap_or("").to_string(), bytes: None, external_path: None, sha256: s(t, "sha256").map(str::to_string), warnings_at: 0 };
         if let Some(path) = s(t, "path").filter(|p| !p.is_empty()) {
-            let bytes = opened.file(path, u64::MAX)?;
-            if Some(sha_of(&bytes).as_str()) != s(t, "sha256") {
-                warnings.push(format!("score sha256 mismatch: {path}"));
-            }
-            if let Some(size) = t.get("size") {
-                if as_f64(Some(size)) != Some(bytes.len() as f64) {
-                    warnings.push(format!("score size mismatch: {path}"));
+            let Some(length) = opened.entries.iter().find(|e| e.name == path).map(|e| e.usize) else { return msg(format!("missing entry {path}")) };
+            if read_scores {
+                let bytes = opened.file(path, u64::MAX)?;
+                if Some(sha_of(&bytes).as_str()) != s(t, "sha256") {
+                    warnings.push(format!("score sha256 mismatch: {path}"));
+                }
+                if keep {
+                    read.bytes = Some(bytes);
                 }
             }
-            if keep {
-                read.bytes = Some(bytes);
+            if let Some(size) = t.get("size") {
+                if as_f64(Some(size)) != Some(length as f64) {
+                    warnings.push(format!("score size mismatch: {path}"));
+                }
             }
         } else if let Some(ext) = s(t, "externalPath") {
             check_entry_name(ext)?;

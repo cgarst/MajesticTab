@@ -969,7 +969,8 @@ test('buildMpak writes every score of the song with its own sync, and an import 
     assert.equal(header.scores[1].label, 'PDF');
     assert.deepEqual(Object.keys(header.recordings[0].sync).sort(), ['gp', 'pdf', 'txt']);
     assert.equal(score.id, 'gp');
-    assert.deepEqual(otherScores.map((o) => o.file.name), ['song.pdf', 'song.txt']);
+    assert.deepEqual(otherScores.map((o) => o.file), [null, null], 'the other scores stay in the pack');
+    assert.deepEqual((await Promise.all(otherScores.map((o) => o.open()))).map((f) => f.name), ['song.pdf', 'song.txt']);
     assert.deepEqual(opened.warnings, []);
     assert.deepEqual(opened.sync('original', 'gp').points.map((p) => p.bar), [0, 1]);
     assert.deepEqual(opened.sync('original', 'pdf').points.map((p) => p.page), [1, 2]);
