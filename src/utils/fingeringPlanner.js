@@ -10,7 +10,7 @@
 //   - drifting from the hand position the source tab had (up the neck more than down, after a change of tuning)
 //   - leaving the string the tab used (small, so untouched notes stay as written)
 //   - fretting a note the tab played open, when the guitar has that open string
-//   - leaving out one of two notes at the same pitch, or an inner note of a big chord that got harder than it was written
+//   - leaving out one of two notes at the same pitch, or inner notes of a big chord that got harder than it was written
 //   - a chord that needs extra barres, or sits past fret 12 when the tab had it lower
 //   - taking the string of a note that should still be ringing
 //   - folding a note by octaves when nothing fits (more for the lowest note)
@@ -27,7 +27,10 @@ const OPEN_LOST_COST = 24;
 const UNISON_COST = 30;
 const INNER_DOUBLED_COST = 45; // an inner chord note left out, when another octave of it stays
 const INNER_COST = 50;
-const BIG_CHORD = 5; // only chords of this many notes may lose an inner one
+const SECOND_INNER_COST = 30; // on top, when two go
+const BIG_CHORD = 5; // only chords of this many notes may lose inner ones
+const FINGER_COST = 8; // per finger a big chord takes
+const MUTE_COST = 15; // a string muted inside a big chord that lost two inner notes
 const BARRE_COST = 12;
 const UP_NECK_FRET = 12;
 const UP_NECK_COST = 8;
@@ -81,6 +84,12 @@ function thinned(gen, notes, reachable) {
     }
     return [];
 }
+
+/** Fingers a shape takes, when only the first one lies flat across neighbouring strings. */
+const fingersOf = (c) => {
+    const f = c.filter((x) => x.fret > 0 && !x.dropped).map((x) => x.fret);
+    return f.length ? 1 + f.filter((x) => x > Math.min(...f)).length : 0;
+};
 
 /** How hard a shape is to hold, wherever on the neck it is: its stretch, and the barres needed when fingers run out. */
 function effort(c) {
@@ -224,17 +233,19 @@ export function planFingering({ units, player, capo = 0, maxFret = 24 }) {
         // Nor does a full chord keep every inner note when that makes it harder to hold than the tab had it
         const source = sounding.every((n) => n.srcFret !== undefined && n.srcJ !== undefined)
             ? effort(sounding.map((n) => ({ j: n.srcJ, fret: n.srcFret }))) : Infinity;
-        if (sounding.length >= BIG_CHORD && !raw.some((x) => reachable(x) && !x.c.some((p) => p.dropped || p.shift) && effort(x.c) <= source)) {
+        if (sounding.length >= BIG_CHORD && !raw.some((x) => reachable(x) && !x.c.some((p) => p.dropped || p.shift) && effort(x.c) <= source && skipped(x.c.map((p) => p.j)) <= skipped(sounding.map((n) => n.srcJ)))) {
             const top = Math.max(...sounding.map((n) => n.pitch));
-            sounding.forEach((n, i) => {
-                if (n.fixed || n.pitch === lowest || n.pitch === top) return;
-                const kept = sounding.filter((_, q) => q !== i);
-                const cost = kept.some((o) => (o.pitch - n.pitch) % 12 === 0) ? INNER_DOUBLED_COST : INNER_COST;
+            const inner = sounding.flatMap((n, i) => (n.fixed || n.pitch === lowest || n.pitch === top ? [] : [i]));
+            for (const left of inner.flatMap((i, at) => [[i], ...inner.slice(at + 1).map((other) => [i, other])])) {
+                const kept = sounding.filter((_, q) => !left.includes(q));
+                const costs = left.map((i) => (kept.some((o) => (o.pitch - sounding[i].pitch) % 12 === 0) ? INNER_DOUBLED_COST : INNER_COST));
+                const cost = Math.max(...costs) + (left.length > 1 ? SECOND_INNER_COST : 0);
                 for (const { c, pen } of gen([0], 0, kept)) {
-                    const x = { c: [...c.slice(0, i), { j: -1, fret: -1, shift: 0, dropped: true }, ...c.slice(i)], pen: pen + cost };
+                    let next = 0;
+                    const x = { c: sounding.map((_, q) => (left.includes(q) ? { j: -1, fret: -1, shift: 0, dropped: true } : c[next++])), pen: pen + cost };
                     if (reachable(x)) raw.push(x);
                 }
-            });
+            }
         }
         sounding.forEach((n, i) => {
             if (n.fixed || !sounding.some((o, q) => q !== i && o.pitch === n.pitch)) return;
@@ -262,6 +273,7 @@ export function planFingering({ units, player, capo = 0, maxFret = 24 }) {
             const f = frettedOf(activeC, activeNotes);
             let base = pen;
             if (f.length) base += effort(activeC) + HIGH_COST * height(f);
+            if (activeNotes.length >= BIG_CHORD) base += FINGER_COST * fingersOf(activeC);
             if (f.length > 1) base += UP_NECK_COST * Math.max(0, Math.max(...f) - Math.max(UP_NECK_FRET, ...activeNotes.map((n) => Math.max(n.srcFret || 0, n.staticJ >= 0 && n.staticJ < m ? n.pitch - player[n.staticJ] - capo : 0))));
             activeC.forEach((x, aq) => {
                 const n = activeNotes[aq];
@@ -272,7 +284,7 @@ export function planFingering({ units, player, capo = 0, maxFret = 24 }) {
                     if (n.srcFretted && x.fret === 0) base += OPEN_FROM_FRETTED_COST;
                 }
             });
-            if (!skipped(activeNotes.map((n) => n.staticJ))) base += SKIP_COST * skipped(activeC.filter((x) => !x.dropped).map((x) => x.j));
+            if (!skipped(activeNotes.map((n) => n.staticJ))) base += (activeC.filter((x, q) => x.dropped && !activeNotes.some((n, o) => !activeC[o].dropped && n.pitch === activeNotes[q].pitch)).length > 1 ? MUTE_COST : SKIP_COST) * skipped(activeC.filter((x) => !x.dropped).map((x) => x.j));
             const pos = f.length ? Math.min(...f) : null;
             if (pos !== null && srcPos[ui] !== null) base += (pushedUp[ui] && pos < srcPos[ui] ? SRC_BELOW_COST : SRC_POS_COST) * Math.abs(pos - srcPos[ui]);
             const singleJ = activeC.length === 1 && !activeNotes[0].fixed ? activeC[0].j : m;

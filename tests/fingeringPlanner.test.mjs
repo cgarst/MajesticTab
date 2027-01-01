@@ -358,3 +358,16 @@ test('a note written to ring is not cut short by the next one when another strin
     assert.equal(new Set(strings(false)).size, 1);
     assert.equal(new Set(strings(true)).size, 2);
 });
+
+test('a big chord goes for the easy shape low on the neck, muting a string rather than climbing for every inner note', () => {
+    // A2 F3 G3 F4 E4: all five notes only fit at frets 10 to 14
+    const { placed: [chord], summary } = fitToB([[[4, 0], [3, 3], [2, 0], [1, 6], [0, 0]]]);
+    assert.equal(summary.unplayable, 0);
+    assert.deepEqual(chord, [[3, 0], [2, 3], null, [0, 6], null]);
+});
+
+test('a big chord leaves out an inner note rather than skip a string the tab did not skip', () => {
+    // A2 F3 C4 D4 A4
+    const { placed: [chord] } = fitToB([[[4, 0], [3, 3], [2, 5], [1, 3], [0, 5]]]);
+    assert.deepEqual(chord, [[3, 0], null, [2, 10], [1, 8], [0, 10]]);
+});
