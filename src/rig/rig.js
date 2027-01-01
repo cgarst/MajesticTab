@@ -448,6 +448,15 @@ async function loadDevices() {
     devices = window.AndroidRig ? { ...found, ...JSON.parse(window.AndroidRig.devices()), android: true } : found;
 }
 
+/** The input NAM Rig is set to, by name, for the tuner; null when none is chosen or it is not plugged in. */
+export async function rigInput() {
+    const { input, channel } = settings.device;
+    if (!input || !window.__TAURI__?.core) return null;
+    const { inputs } = window.AndroidRig ? JSON.parse(window.AndroidRig.devices()) : await invoke('rig_devices');
+    const name = inputs.find((d) => d.id === input)?.name;
+    return name ? { name, channel } : null;
+}
+
 /** Android: asks for the microphone, and turns the chosen devices into AAudio's ids for them. */
 async function androidDevice({ input, output }) {
     androidAsking ||= new Promise((resolve) => {

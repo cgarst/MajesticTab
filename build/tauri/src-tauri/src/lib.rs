@@ -537,6 +537,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         rig::rig_transpose,
         rig::rig_backing,
         rig::rig_status,
+        rig::rig_listen,
         rig::rig_stop,
         rig::rig_measure,
         rig::rig_asio,
@@ -692,6 +693,8 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         rig::rig_backing,
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
         rig::rig_status,
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
+        rig::rig_listen,
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]
         rig::rig_stop,
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android"))]

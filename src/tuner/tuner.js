@@ -8,6 +8,8 @@ import { updateUrl, clearUrl } from '../utils/urlRouter.js';
 import { setAudioSessionCapture, configureAudioSession } from '../utils/iosAudioUnlock.js';
 import { detectPitch, createPitchTracker, pickTarget } from './pitch.js';
 import { pluckSamples, PLUCK_SECONDS, PLUCKS } from './pluck.js';
+import { openInput, inputList, rigSamples, RIG_RATE } from './input.js';
+import { rigInput } from '../rig/rig.js';
 
 const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
@@ -106,8 +108,6 @@ const DEFAULT_GUITAR_TUNINGS = [
     { name: 'F Standard', strings: ['F1', 'Bb1', 'Eb2', 'Ab2', 'Db3', 'Gb3', 'Bb3', 'Eb4'] },
     { name: 'Open F#', strings: ['F#1', 'C#2', 'F#2', 'C#3', 'F#3', 'A#3', 'C#4', 'F#4'] }
 ];
-// The browser's call processing treats a sustained note as noise and pumps its level, so the tuner asks for none of it
-const MIC_CONSTRAINTS = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
 const REFERENCE_A = 440;
 const DETECT_INTERVAL_MS = 45;
 const TONE_TAIL_MS = 300;     // the reference tone is still in the microphone buffer this long after it stops
@@ -203,6 +203,12 @@ class PitchCraftTunerController {
             this.stopTone();
         });
         window.addEventListener('focus', resume);
+        // An interface plugged in or pulled out while the tuner listens: choose again
+        navigator.mediaDevices?.addEventListener?.('devicechange', async () => {
+            if (!this.mediaStream) return;
+            const list = await inputList();
+            if (this.mediaStream && list !== this.inputs) this.restartListening();
+        });
         // Opened without a press (a link to the tuner), the audio engine waits for one
         document.addEventListener('pointerdown', () => {
             if (this.audioContext?.state === 'suspended') this.audioContext.resume().catch(() => {});
@@ -606,7 +612,7 @@ class PitchCraftTunerController {
     }
 
     /**
-     * Start microphone pitch detection
+     * Start pitch detection, on NAM Rig's input where there is one (input.js)
      */
     async startListening() {
         // A request still waiting counts only if nothing has stopped it since
@@ -615,14 +621,25 @@ class PitchCraftTunerController {
         this.startingToken = startToken;
         this.micMessage = '';
         try {
+            // A running rig has the input already, on Windows to itself
+            const heard = await rigSamples();
+            if (startToken !== this.listenToken) return;
+            if (heard) return this.detect(rigSamples, RIG_RATE);
+
+            const rig = await rigInput().catch(() => null);
+            if (startToken !== this.listenToken) return;
             setAudioSessionCapture(true);
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS });
+            const { stream, channel } = await openInput(rig);
+            const inputs = await inputList();
             // Stop was requested while the permission prompt / capture start was pending
             if (startToken !== this.listenToken) {
                 stream.getTracks().forEach(t => t.stop());
                 return;
             }
             this.mediaStream = stream;
+            this.inputs = inputs;
+            const [track] = stream.getAudioTracks();
+            if (track) track.onended = () => { if (this.mediaStream === stream) this.restartListening(); };
 
             const audioContext = new (window.AudioContext || window.webkitAudioContext)();
             this.audioContext = audioContext;
@@ -635,34 +652,22 @@ class PitchCraftTunerController {
             this.analyser = analyser;
 
             const source = audioContext.createMediaStreamSource(stream);
-            source.connect(analyser);
             this.sourceNode = source;
-
-            this.isListening = true;
+            const channels = track?.getSettings?.().channelCount || 1;
+            if (channels > 1) {
+                // An interface's inputs are separate instruments, so hear one rather than their mix
+                const splitter = audioContext.createChannelSplitter(channels);
+                source.connect(splitter);
+                splitter.connect(analyser, channel < channels ? channel : 0);
+            } else {
+                source.connect(analyser);
+            }
 
             const buf = new Float32Array(analyser.fftSize);
-
-            this.resetDetection();
-            let detectedAt = 0;
-
-            const detect = () => {
-                if (!this.isListening) return;
-                this.animFrameId = requestAnimationFrame(detect);
-
-                const now = performance.now();
-                if (now - detectedAt < DETECT_INTERVAL_MS) return;
-                detectedAt = now;
-
+            this.detect(() => {
                 analyser.getFloatTimeDomainData(buf);
-                const { freq, rms } = detectPitch(buf, audioContext.sampleRate);
-                this.updateVolumeUI(rms);
-
-                // The reference tone would read as a string in perfect tune
-                if (this.tone || now - this.toneEndedAt < TONE_TAIL_MS) return;
-                this.showPitch(freq > 0 ? 69 + 12 * Math.log2(freq / REFERENCE_A) : null, now);
-            };
-
-            detect();
+                return buf;
+            }, audioContext.sampleRate);
         } catch (err) {
             console.error("Microphone access failed:", err);
             if (startToken !== this.listenToken) return;
@@ -679,8 +684,45 @@ class PitchCraftTunerController {
         }
     }
 
+    /** Reads the input's newest samples over and over; `read` gives null when the rig it reads has stopped. */
+    detect(read, sampleRate) {
+        this.isListening = true;
+        this.resetDetection();
+        const token = this.listenToken;
+        let detectedAt = 0;
+        let reading = false;
+
+        const tick = async () => {
+            if (token !== this.listenToken) return;
+            this.animFrameId = requestAnimationFrame(tick);
+
+            const now = performance.now();
+            if (reading || now - detectedAt < DETECT_INTERVAL_MS) return;
+            detectedAt = now;
+            reading = true;
+            const samples = await read();
+            reading = false;
+            if (token !== this.listenToken) return;
+            if (!samples) return this.restartListening();
+
+            const { freq, rms } = detectPitch(samples, sampleRate);
+            this.updateVolumeUI(rms);
+
+            // The reference tone would read as a string in perfect tune
+            if (this.tone || now - this.toneEndedAt < TONE_TAIL_MS) return;
+            this.showPitch(freq > 0 ? 69 + 12 * Math.log2(freq / REFERENCE_A) : null, now);
+        };
+
+        tick();
+    }
+
+    restartListening() {
+        this.stopListening();
+        this.startListening();
+    }
+
     /**
-     * Stop microphone listening
+     * Stop listening
      */
     stopListening() {
         // Invalidate any capture request still waiting on getUserMedia

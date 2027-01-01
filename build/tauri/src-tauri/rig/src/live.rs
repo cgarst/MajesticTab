@@ -12,6 +12,18 @@ use crate::backing::{self, Feed, Mix};
 use crate::calibration::Calibration;
 use crate::engine::{Engine, MAX_BLOCK};
 
+/// The samples kept for `Control::heard`, about 170 ms.
+const TAP: usize = 8192;
+
+/// The newest input samples, as `f32` bits, in a ring indexed by the capture count.
+struct Tap(Box<[AtomicU32]>);
+
+impl Default for Tap {
+    fn default() -> Self {
+        Tap((0..TAP).map(|_| AtomicU32::new(0)).collect())
+    }
+}
+
 /// What the running rig is asked and what it reports.
 #[derive(Default)]
 pub struct Control {
@@ -36,6 +48,8 @@ pub struct Control {
     pub(crate) heard_at: AtomicU64,
     pub(crate) waited: AtomicUsize,
     pub(crate) threshold: AtomicU32,
+    /// What the input has been hearing, for the tuner.
+    tap: Tap,
     /// Highest input sample so far, as `f32` bits.
     input_peak: AtomicU32,
     /// How loud the backing is mixed in, as a linear gain in `f32` bits.
@@ -93,6 +107,13 @@ impl Control {
 
     pub fn take_events(&self) -> Vec<String> {
         self.events.lock().map(|mut events| std::mem::take(&mut *events)).unwrap_or_default()
+    }
+
+    /// The newest `len` samples of the guitar's channel, before any processing, at `SAMPLE_RATE`.
+    pub fn heard(&self, len: usize) -> Vec<f32> {
+        let end = self.captured.load(Relaxed);
+        let start = end.saturating_sub(len.min(TAP) as u64);
+        (start..end).map(|n| f32::from_bits(self.tap.0[n as usize % TAP].load(Relaxed))).collect()
     }
 
     pub fn input_peak(&self) -> f32 {
@@ -277,6 +298,7 @@ impl Capture {
     fn push(&mut self, s: f32) {
         let c = &self.control;
         let n = c.captured.fetch_add(1, Relaxed);
+        c.tap.0[n as usize % TAP].store(s.to_bits(), Relaxed);
         if n >= c.clicked_at.load(Relaxed) && c.heard_at.load(Relaxed) == u64::MAX
             && s.abs() > f32::from_bits(c.threshold.load(Relaxed))
         {

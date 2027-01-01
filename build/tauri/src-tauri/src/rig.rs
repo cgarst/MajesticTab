@@ -364,6 +364,14 @@ pub fn rig_status(state: State<'_, Rig>) -> Status {
     }
 }
 
+/// What the guitar's input has just been hearing, for the tuner: 32-bit little-endian samples at 48 kHz, none when
+/// the rig is off.
+#[tauri::command]
+pub fn rig_listen(state: State<'_, Rig>) -> tauri::ipc::Response {
+    let heard = control(&state).map(|c| c.heard(4096)).unwrap_or_default();
+    tauri::ipc::Response::new(heard.iter().flat_map(|s| s.to_le_bytes()).collect::<Vec<u8>>())
+}
+
 #[tauri::command]
 pub async fn rig_stop(state: State<'_, Rig>) -> Result<(), String> {
     step("stop asked for");
