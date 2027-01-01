@@ -34,6 +34,9 @@ global.CustomEvent = class CustomEvent {
     }
 };
 
+// The same on every computer: as a Mac, which Node reports there, the app would patch Web Audio (rig/audioBridge.js)
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'node', platform: 'Linux x86_64', maxTouchPoints: 0 } });
+
 global.window = {
     __TAURI__: {},
     addEventListener: () => {},
