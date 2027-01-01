@@ -18,7 +18,7 @@ function track(bars) {
     return { name: 'Guitar', staves: [staff], tuning: [...B7], playbackInfo: { program: 29 }, notes };
 }
 const scoreOf = (tracks, tempo = 120) => ({ tempo, masterBars: tracks[0].notes.map(() => ({ calculateDuration: () => 3840 })), tracks });
-const fit = (score, pedal, shown = null) => applyScoreAdaptation(score, { enabled: true, tuningName: 'E Standard', method: 'shift', ...(pedal && { pedal: true }) }, 'guitar', shown);
+const fit = (score, pedal) => applyScoreAdaptation(score, { enabled: true, tuningName: 'E Standard', method: 'shift', ...(pedal && { pedal: true }) }, 'guitar');
 const pitches = (t) => t.notes.flat().map((n) => n.pitch);
 const LOW = [1, 0], HIGH = [3, 2];
 const where = (sum) => sum.sections.map((s) => [s.from, s.to, s.semitones]);
@@ -83,11 +83,8 @@ test('notes ringing over the bar line keep it down', () => {
     assert.deepEqual(at([4, 2, ring], [4, 4, ring]), [[1, 1]]); // the string is played again
 });
 
-test('only the tracks shown count, and the others stay as written', () => {
-    const mine = track(bars(8, [1])), other = track(bars(8, [7]));
-    const score = scoreOf([mine, other]);
-    assert.deepEqual(where(fit(score, true, [0])), [[1, 1, -5]]);
-    assert.deepEqual(other.staves[0].stringTuning.tunings, B7);
+test('every guitar counts', () => {
+    const score = scoreOf([track(bars(8, [1])), track(bars(8, [7]))]);
     assert.deepEqual(where(fit(score, true)), [[1, 1, -5], [7, 7, -5]]);
 });
 

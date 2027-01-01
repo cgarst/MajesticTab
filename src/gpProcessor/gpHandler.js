@@ -25,7 +25,6 @@ import { addRecentOpened } from '../libraryStore.js';
 import {
     applyScoreAdaptation,
     getTabAdaptPref,
-    usesPedal,
     setTabAdaptPref,
     getMyInstrument,
     setMyInstrument,
@@ -734,21 +733,6 @@ export function applyGpTrackSelection(visibleTrackIndices) {
     const pageModeRadio = document.getElementById('pageModeRadio');
     const isPageMode = pageModeRadio ? pageModeRadio.checked : true;
 
-    // A pitch pedal is pressed for the tracks on screen, so the frets follow which those are
-    const fit = getTabAdaptPref(gpState.currentFile);
-    if (usesPedal(fit)) {
-        const mode = getInstrumentMode();
-        const refolded = (summary) => Boolean(summary?.unplayable || summary?.dropped);
-        const before = refolded(api.score._adaptSummary);
-        fitScore(api.score, fit, mode, visibleTrackIndices);
-        const strings = getEffectiveGpStringCount(gpState.currentFile, mode);
-        if (strings && strings !== 'native') applyScoreStringCount(api.score, strings, mode);
-        syncGpAdaptUI(api.score);
-        // Pitches only change where notes were out of reach
-        if ((before || refolded(api.score._adaptSummary)) && typeof api.loadMidiForScore === 'function') api.loadMidiForScore();
-        document.dispatchEvent(new CustomEvent('guitar:overrides-changed'));
-    }
-
     applyTabTrackColors(api.score, tracksToRender.map(t => t.index));
 
     if (!isPageMode) {
@@ -1178,16 +1162,7 @@ export function refitToGuitar(pref) {
     const score = api?.score;
     if (!score) return;
     const instrumentMode = getInstrumentMode();
-    fitScore(score, pref, instrumentMode, api.tracks?.length ? api.tracks.map((t) => t.index) : null);
-    syncGpAdaptUI(score);
-    applyGpStringCount(getEffectiveGpStringCount(gpState.currentFile, instrumentMode), { remember: false });
-    // Transposing retunes the strings, so the synth needs its MIDI rebuilt to follow the new pitch
-    if (typeof api.loadMidiForScore === 'function') api.loadMidiForScore();
-    document.dispatchEvent(new CustomEvent('guitar:overrides-changed'));
-}
 
-/** Fits the score's notes, without drawing. Extra strings shown are taken off, for the caller to put back. */
-function fitScore(score, pref, instrumentMode, shown) {
     // String-count padding sits on top of the adapted layout, so undo it first and re-apply after
     applyScoreStringCount(score, 'native', instrumentMode);
     for (const track of score.tracks || []) {
@@ -1204,7 +1179,12 @@ function fitScore(score, pref, instrumentMode, shown) {
         }
     }
 
-    score._adaptSummary = applyScoreAdaptation(score, pref, instrumentMode, shown);
+    score._adaptSummary = applyScoreAdaptation(score, pref, instrumentMode);
+    syncGpAdaptUI(score);
+    applyGpStringCount(getEffectiveGpStringCount(gpState.currentFile, instrumentMode), { remember: false });
+    // Transposing retunes the strings, so the synth needs its MIDI rebuilt to follow the new pitch
+    if (typeof api.loadMidiForScore === 'function') api.loadMidiForScore();
+    document.dispatchEvent(new CustomEvent('guitar:overrides-changed'));
 }
 
 /** Drops the fit saved for this song (strings and tuning), so it opens on your usual guitar again. */

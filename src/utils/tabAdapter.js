@@ -146,11 +146,10 @@ function isStringedNote(note) {
     return note.isStringed !== undefined ? note.isStringed : (note.string > 0 && note.fret >= 0);
 }
 
-/** @param shown indices of the tracks to keep, or null for all of the instrument's */
-function getPitchedStaves(score, instrumentMode, shown = null) {
+function getPitchedStaves(score, instrumentMode) {
     const out = [];
-    for (const { track, index } of getActiveInstrumentTracks(score, instrumentMode)) {
-        if (isTrackPercussion(track) || (shown && !shown.includes(index))) continue;
+    for (const { track } of getActiveInstrumentTracks(score, instrumentMode)) {
+        if (isTrackPercussion(track)) continue;
         for (const staff of (track.staves || [])) {
             if (staff.isPercussion || !staff.stringTuning) continue;
             out.push({ track, staff });
@@ -496,9 +495,9 @@ function pitchesOf(staff, from = 0, to = Infinity) {
 }
 
 /** The tab's side of soundFit: the tuning of the guitar staff that goes lowest, and how low that is. */
-function lowestOfScore(score, instrumentMode, shown = null) {
+function lowestOfScore(score, instrumentMode) {
     let low = null;
-    for (const { staff } of guitarStaves(getPitchedStaves(score, instrumentMode, shown))) {
+    for (const { staff } of guitarStaves(getPitchedStaves(score, instrumentMode))) {
         const note = pitchesOf(staff).reduce((a, b) => Math.min(a, b), Infinity);
         if (note !== Infinity && (!low || note < low.lowest)) low = { tunings: [...staff.stringTuning.tunings], lowest: note };
     }
@@ -616,13 +615,13 @@ function shiftNote(note, by) {
     note._adaptShifted = true;
 }
 
-const pitchedStaves = (score, instrumentMode, shown) => getPitchedStaves(score, instrumentMode, shown).filter(({ staff }) => staff.stringTuning.tunings?.length);
+const pitchedStaves = (score, instrumentMode) => getPitchedStaves(score, instrumentMode).filter(({ staff }) => staff.stringTuning.tunings?.length);
 const barCount = (staves) => Math.max(0, ...staves.map(({ staff }) => staff.bars.length));
 
 /**
- * Shifts only the passages that need it, for NAM Rig and a pitch pedal alike: the guitar sounds `common` semitones off
- * its tuning, and `down` in the bars with notes that are `tooLow` without it and that it brings into reach. Null when
- * there are none.
+ * Shifts only the passages that need it, for NAM Rig and a pitch pedal alike. All the guitars count, on screen or not.
+ * The guitar sounds `common` semitones off its tuning, and `down` in the bars with notes that are `tooLow` without it
+ * and that it brings into reach. Null when there are none.
  */
 function adaptWhereNeeded(score, staves, guitar, { common, down, tooLow }) {
     const heard = guitarStaves(staves);
@@ -646,12 +645,11 @@ function adaptForRig(score, guitar, instrumentMode, low) {
 
 /**
  * "Shift Frets" with a pitch pedal: the guitar stays in its tuning, and the player presses the pedal for the low
- * passages. Only the tracks shown count: another guitar's low riff is not this player's to press for, and it stays as
- * written.
+ * passages.
  */
-function adaptForPedal(score, guitar, instrumentMode, low, down, shown) {
+function adaptForPedal(score, guitar, instrumentMode, low, down) {
     const open = Math.min(...guitar.midi);
-    const summary = adaptWhereNeeded(score, pitchedStaves(score, instrumentMode, shown), guitar, { common: 0, down, tooLow: (pitch) => pitch < open });
+    const summary = adaptWhereNeeded(score, pitchedStaves(score, instrumentMode), guitar, { common: 0, down, tooLow: (pitch) => pitch < open });
     return summary && { ...summary, from: low.tunings, pedal: down };
 }
 
@@ -707,10 +705,9 @@ function adaptByBars(staves, guitar, needed, common, down) {
 
 /**
  * Applies (or, with a null pref, removes) the adaptation on every pitched staff of the active
- * instrument. Returns a summary of what changed, or null when nothing was adapted. `shown` lists the indices of the
- * tracks on screen (null for all), which decide where a pitch pedal is pressed.
+ * instrument. Returns a summary of what changed, or null when nothing was adapted.
  */
-export function applyScoreAdaptation(score, pref, instrumentMode = getInstrumentMode(), shown = null) {
+export function applyScoreAdaptation(score, pref, instrumentMode = getInstrumentMode()) {
     if (!score || !Array.isArray(score.tracks)) return null;
     restoreScoreAdaptation(score, instrumentMode);
     let tuning = pref?.enabled ? findAdaptTuning(pref.tuningName) : null;
@@ -734,14 +731,14 @@ export function applyScoreAdaptation(score, pref, instrumentMode = getInstrument
     // What to set a pitch pedal to, when the tab goes below the guitar
     let pedalFor = null;
     if (pref.method === 'shift') {
-        const low = lowestOfScore(score, instrumentMode, shown);
+        const low = lowestOfScore(score, instrumentMode);
         const bottom = Math.min(...tuning.midi);
         if (low && low.lowest < bottom) {
             const semitones = soundFit(tuning.midi, low.tunings, low.lowest).semitones;
             // A tab whose top strings match can come out with a shift that stops short of its lowest note
             const reach = Math.max(-12, Math.min(semitones, low.lowest - bottom));
             pedalFor = { semitones: reach, all: low.lowest >= bottom + reach };
-            const summary = usesPedal(pref) && adaptForPedal(score, tuning, instrumentMode, low, reach, shown);
+            const summary = usesPedal(pref) && adaptForPedal(score, tuning, instrumentMode, low, reach);
             if (summary) return { ...summary, pedalFor };
         }
     }
