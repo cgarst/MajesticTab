@@ -260,3 +260,101 @@ test('the hand stays where the tab had it, on a higher string, when the transpos
     const { units } = planFingering({ units: [note(40, 5, 5), note(42, 7, 5), chug(), chug(), chug()], player: low7 });
     assert.deepEqual(units.map((u) => [u[0].j, u[0].fret]), [[4, 2], [4, 4], [6, 2], [6, 2], [6, 2]]);
 });
+
+// ---- a 7-string tab on a 6-string in B standard: the same strings without the high E, and F# for G
+const B_STD = [59, 54, 50, 45, 40, 35];
+
+/** Fits beats of [tab string from the top, fret] pairs to B standard; gives [string from the top, fret] or null per note. */
+function fitToB(beats, method = 'shift') {
+    const notes = beats.map((pairs) => pairs.map(([i, fret]) => ({ string: 7 - i, fret, isStringed: true })));
+    const staff = {
+        bars: [{ voices: [{ beats: notes.map((list, i) => ({ playbackStart: i * 960, notes: [...list] })) }] }],
+        capo: 0,
+        stringTuning: { tunings: [...TAB7], name: '7-String Standard', finish() {} }
+    };
+    const score = { tracks: [{ name: 'Acoustic', staves: [staff], tuning: [...TAB7], playbackInfo: {} }] };
+    const summary = applyScoreAdaptation(score, { enabled: true, tuningName: 'B Standard', method, capo: 'auto' }, 'guitar');
+    const beatsNow = staff.bars[0].voices[0].beats;
+    return { summary, placed: notes.map((list, b) => list.map((n) => (beatsNow[b].notes.includes(n) ? [6 - n.string, n.fret] : null))) };
+}
+
+test('a part that is mostly on the high E still keeps the strings the guitar shares, and their open notes', () => {
+    const melody = Array.from({ length: 12 }, (_, i) => [[0, i % 3]]);
+    const riff = [[[5, 0]], [[4, 2], [5, 0]], [[3, 2], [5, 0]], [[3, 0], [5, 0]], [[4, 0]], [[6, 0]]];
+    const { placed } = fitToB([...melody, ...riff]);
+    assert.deepEqual(placed.slice(melody.length), riff.map((beat) => beat.map(([i, fret]) => [i - 1, fret])));
+});
+
+test('auto capo still makes up for a guitar tuned a fourth low', () => {
+    const { summary } = fitToB([[[0, 0]], [[0, 2]], [[0, 3]], [[1, 0]], [[2, 0]]], 'capo');
+    assert.equal(summary.capo, 5);
+});
+
+test('an open note stays open when the guitar has that string, even with the hand up the neck', () => {
+    const note = (pitch, srcFret, staticJ) => ({ notes: [{ pitch, srcFret, srcFretted: srcFret > 0, staticJ }] });
+    // The open A is given the E string as its own, where it would be fret 5, next to the hand
+    const { units } = planFingering({ units: [note(50, 5, 3), note(45, 0, 4), note(50, 5, 3)], player: B_STD });
+    assert.deepEqual([units[1][0].j, units[1][0].fret], [3, 0]);
+});
+
+test('one of two notes at the same pitch goes when that keeps the chord in an easy shape', () => {
+    // E4 B3 B3 F#3 B2, the B written both open and fretted
+    const { placed: [chord], summary } = fitToB([[[0, 0], [1, 0], [2, 4], [3, 4], [4, 2]]]);
+    assert.equal(summary.unplayable, 0);
+    assert.deepEqual([chord[0], chord[3], chord[4]], [[0, 5], [2, 4], [3, 2]]);
+    assert.deepEqual([chord[1], chord[2]].filter(Boolean), [[1, 5]]);
+});
+
+test('two notes at the same pitch both stay when they already lie well', () => {
+    const { units: [placed] } = planFingering({ units: [unitOf([[0, 0], [1, 5]])], player: STD });
+    assert.deepEqual(placed.map((p) => [p.j, p.fret]), [[0, 0], [1, 5]]);
+});
+
+test('a chord with more notes than strings loses the spare ones, never the bass, and no two share a string', () => {
+    const { placed: [chord], summary } = fitToB([[[0, 2], [1, 2], [2, 4], [3, 4], [4, 2], [5, 2], [6, 0]]]);
+    const kept = chord.filter(Boolean);
+    assert.equal(summary.unplayable, 0);
+    assert.ok(kept.length >= 5 && kept.length <= 6, String(kept.length));
+    assert.equal(new Set(kept.map(([j]) => j)).size, kept.length);
+    assert.deepEqual(chord[6], [5, 0]);
+});
+
+const stretch = (chord) => { const f = chord.filter((x) => x && x[1] > 0).map((x) => x[1]); return Math.max(...f) - Math.min(...f); };
+
+test('a big chord built on open strings the guitar lacks gives up an inner note, and keeps its bass and top', () => {
+    // A2 A3 G3 A4 E4, open strings between two fretted ones
+    const { placed: [chord], summary } = fitToB([[[4, 0], [3, 7], [2, 0], [1, 10], [0, 0]]]);
+    assert.equal(summary.unplayable, 0);
+    assert.deepEqual(chord, [[3, 0], [2, 7], null, [0, 10], [1, 10]]);
+});
+
+test('a chord that keeps its written shape loses no notes, however far up it moves', () => {
+    const shape = [[5, 9], [4, 9], [3, 9], [2, 9], [1, 9], [0, 8]];
+    const { placed: [chord], summary } = fitToB([shape]);
+    assert.equal(summary.dropped, 0);
+    assert.deepEqual(chord, shape.map(([i, fret]) => [i, fret + 5]));
+});
+
+test('a strummed chord is never left with a stretch of five frets', () => {
+    for (const shape of [[[4, 0], [3, 3], [2, 0], [1, 6], [0, 0]], [[4, 0], [3, 3], [2, 5], [1, 3], [0, 5]]]) {
+        const { placed: [chord], summary } = fitToB([shape]);
+        assert.equal(summary.unplayable, 0);
+        assert.ok(stretch(chord) <= 4, JSON.stringify(chord));
+    }
+});
+
+test('two high notes that only fit far up the neck keep their octave', () => {
+    const { placed: [pair], summary } = fitToB([[[1, 12], [0, 12]]]);
+    assert.equal(summary.unplayable, 0);
+    assert.deepEqual(pair, [[1, 17], [0, 17]]);
+});
+
+test('a note written to ring is not cut short by the next one when another string is as handy', () => {
+    const notes = (rings) => [
+        { notes: [{ pitch: 57, srcFret: 7, srcFretted: true, staticJ: 2, srcJ: 2, rings }] },
+        { notes: [{ pitch: 60, srcFret: 10, srcFretted: true, staticJ: 2, srcJ: 1, rings }] }
+    ];
+    const strings = (rings) => planFingering({ units: notes(rings), player: B_STD }).units.map(([p]) => p.j);
+    assert.equal(new Set(strings(false)).size, 1);
+    assert.equal(new Set(strings(true)).size, 2);
+});

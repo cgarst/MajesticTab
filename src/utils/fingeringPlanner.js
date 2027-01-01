@@ -9,6 +9,10 @@
 //   - moving the hand between units
 //   - drifting from the hand position the source tab had (up the neck more than down, after a change of tuning)
 //   - leaving the string the tab used (small, so untouched notes stay as written)
+//   - fretting a note the tab played open, when the guitar has that open string
+//   - leaving out one of two notes at the same pitch, or an inner note of a big chord that got harder than it was written
+//   - a chord that needs extra barres, or sits past fret 12 when the tab had it lower
+//   - taking the string of a note that should still be ringing
 //   - folding a note by octaves when nothing fits (more for the lowest note)
 //   - breaking a tie, slide or hammer-on that should stay on one string (found by repeating the search)
 // Frets in and out are relative to the capo: 0 is the open string, or the capo itself.
@@ -19,6 +23,16 @@ const HIGH_FRET = 15; // past here, chords are not played unless the tab itself 
 const HIGH_COST = 40;
 const SKIP_COST = 40; // a string left out in the middle of a chord that was written on neighbouring ones
 const OPEN_FROM_FRETTED_COST = 12;
+const OPEN_LOST_COST = 24;
+const UNISON_COST = 30;
+const INNER_DOUBLED_COST = 45; // an inner chord note left out, when another octave of it stays
+const INNER_COST = 50;
+const BIG_CHORD = 5; // only chords of this many notes may lose an inner one
+const BARRE_COST = 12;
+const UP_NECK_FRET = 12;
+const UP_NECK_COST = 8;
+const RING_COST = 20;
+const RING_UNITS = 8; // how many units on a ringing note is looked after
 const SRC_POS_COST = 4; // per fret the hand sits above where the tab had it
 const SRC_BELOW_COST = 2; // below, when the tab's own strings would push the hand up the neck: take the next string instead
 const LINK_COST = 300;
@@ -41,7 +55,7 @@ function spanCost(span) {
     if (span <= 2) return 0;
     if (span === 3) return 4;
     if (span === 4) return 12;
-    if (span === 5) return 60;
+    if (span === 5) return 90;
     return 150 * (span - 4);
 }
 
@@ -68,6 +82,25 @@ function thinned(gen, notes, reachable) {
     return [];
 }
 
+/** How hard a shape is to hold, wherever on the neck it is: its stretch, and the barres needed when fingers run out. */
+function effort(c) {
+    const on = c.filter((x) => x.fret >= 0 && !x.dropped).sort((a, b) => a.j - b.j);
+    const fretted = on.filter((x) => x.fret > 0);
+    if (fretted.length < 2) return 0;
+    const low = Math.min(...fretted.map((x) => x.fret));
+    const barres = []; // the strings in a row one finger can hold at a fret; a lower or open string between them ends it
+    for (const fret of new Set(fretted.map((x) => x.fret))) {
+        let held = false;
+        for (const x of on) {
+            if (x.fret === fret) { if (!held) barres.push(fret); held = true; } else if (x.fret < fret) held = false;
+        }
+    }
+    const apart = barres.filter((f) => f === low).length + fretted.filter((x) => x.fret > low).length; // only the first finger lies flat
+    const split = barres.length - new Set(barres).size;
+    return spanCost(Math.max(...fretted.map((x) => x.fret)) - low)
+        + (apart > 4 ? BARRE_COST * (apart - 4 + split) : 0) + 60 * Math.max(0, barres.length - 4);
+}
+
 /** Strings passed over between a chord's outermost ones. */
 const skipped = (strings) => (strings.length ? Math.max(...strings) - Math.min(...strings) + 1 - new Set(strings).size : 0);
 
@@ -86,9 +119,11 @@ function frettedOf(cands, notes) {
  * @param {Array<{notes: Array<{pitch:number, staticJ:number, srcFretted?:boolean, fixed?:{j:number,fret:number}, id?:any, linkId?:any}>}>} input.units
  *   pitch is the MIDI pitch to sound; staticJ the string index (0 = highest) the tab alignment would use; srcFretted
  *   says the source note was fretted; fixed pins a note (harmonics); linkId is the id of a note this one is tied to,
- *   slid from or hammered from; srcFret is the fret the tab wrote it at.
+ *   slid from or hammered from; srcFret is the fret the tab wrote it at
+ *   and srcJ the string, in the tab's own count; rings says it is to ring on over the notes after it.
  * @param {number[]} input.player MIDI pitch of each open string, highest first
- * A chord no hand would play where its exact pitches fall is voiced lower, or without its upper notes.
+ * A chord no hand would play where its exact pitches fall is voiced lower, or without its upper notes. One with more
+ * notes than the guitar has strings loses the spare ones, and one of two notes at the same pitch may go.
  * @returns {{units: Array<Array<{j:number, fret:number, shift:number, dropped?:boolean, parked:boolean}>>, folded:number}}
  */
 export function planFingering({ units, player, capo = 0, maxFret = 24 }) {
@@ -174,16 +209,39 @@ export function planFingering({ units, player, capo = 0, maxFret = 24 }) {
             return out;
         };
 
-        let raw = gen([0], 0);
+        const crowded = activeNotes.length > m;
+        let raw = crowded ? [] : gen([0], 0);
         // A stretch no hand makes (and the tab did not ask for) is worse than a note in another octave
         const written = activeNotes.filter((n) => n.srcFretted && !n.fixed && n.staticJ >= 0 && n.staticJ < m).map((n) => n.pitch - player[n.staticJ]);
         const limit = Math.max(MAX_SPAN, written.length ? Math.max(...written) - Math.min(...written) : 0);
         const ceiling = Math.max(HIGH_FRET, ...activeNotes.map((n) => (n.srcFret || 0) + 4));
         const height = (f) => (f.length > 1 ? Math.max(0, Math.max(...f) - ceiling) : 0);
         const reachable = ({ c }) => { const f = frettedOf(c, activeNotes); return !f.length || (Math.max(...f) - Math.min(...f) <= limit && !height(f)); };
+        if (crowded) raw = thinned(gen, sounding, reachable);
         if (!raw.length) raw = gen([0, 12, -12, 24, -24], 2);
         if (!raw.length) raw = gen([0, 12, -12, 24, -24], activeNotes.length);
         if (raw.length && !raw.some(reachable)) raw = raw.concat(gen([0, 12, -12], 2).filter(reachable), thinned(gen, sounding, reachable));
+        // Nor does a full chord keep every inner note when that makes it harder to hold than the tab had it
+        const source = sounding.every((n) => n.srcFret !== undefined && n.srcJ !== undefined)
+            ? effort(sounding.map((n) => ({ j: n.srcJ, fret: n.srcFret }))) : Infinity;
+        if (sounding.length >= BIG_CHORD && !raw.some((x) => reachable(x) && !x.c.some((p) => p.dropped || p.shift) && effort(x.c) <= source)) {
+            const top = Math.max(...sounding.map((n) => n.pitch));
+            sounding.forEach((n, i) => {
+                if (n.fixed || n.pitch === lowest || n.pitch === top) return;
+                const kept = sounding.filter((_, q) => q !== i);
+                const cost = kept.some((o) => (o.pitch - n.pitch) % 12 === 0) ? INNER_DOUBLED_COST : INNER_COST;
+                for (const { c, pen } of gen([0], 0, kept)) {
+                    const x = { c: [...c.slice(0, i), { j: -1, fret: -1, shift: 0, dropped: true }, ...c.slice(i)], pen: pen + cost };
+                    if (reachable(x)) raw.push(x);
+                }
+            });
+        }
+        sounding.forEach((n, i) => {
+            if (n.fixed || !sounding.some((o, q) => q !== i && o.pitch === n.pitch)) return;
+            for (const { c, pen } of gen([0], 0, sounding.filter((_, q) => q !== i))) {
+                raw.push({ c: [...c.slice(0, i), { j: -1, fret: -1, shift: 0, dropped: true }, ...c.slice(i)], pen: pen + UNISON_COST });
+            }
+        });
         let parked = false;
         if (!raw.length) {
             // Nothing fits at all: park each note on a free string at the nearest legal fret, and flag it
@@ -203,10 +261,12 @@ export function planFingering({ units, player, capo = 0, maxFret = 24 }) {
         const scored = raw.map(({ c: activeC, pen }) => {
             const f = frettedOf(activeC, activeNotes);
             let base = pen;
-            if (f.length) base += spanCost(Math.max(...f) - Math.min(...f)) + HIGH_COST * height(f);
+            if (f.length) base += effort(activeC) + HIGH_COST * height(f);
+            if (f.length > 1) base += UP_NECK_COST * Math.max(0, Math.max(...f) - Math.max(UP_NECK_FRET, ...activeNotes.map((n) => Math.max(n.srcFret || 0, n.staticJ >= 0 && n.staticJ < m ? n.pitch - player[n.staticJ] - capo : 0))));
             activeC.forEach((x, aq) => {
                 const n = activeNotes[aq];
                 if (n.fixed || x.dropped) return;
+                if (!n.srcFretted && x.fret > 0 && player.includes(n.pitch - capo)) base += OPEN_LOST_COST;
                 if (x.j !== n.staticJ) {
                     base += MOVE_COST;
                     if (n.srcFretted && x.fret === 0) base += OPEN_FROM_FRETTED_COST;
@@ -243,11 +303,25 @@ export function planFingering({ units, player, capo = 0, maxFret = 24 }) {
         links.push([w[0], w[1], ui, q]);
     }));
 
+    // Notes written to ring until their own string is played again: [ui, q, later ui]
+    const ringing = [];
+    const ringsInto = units.map(() => false); // from one single note into the next: the search weighs these two together
+    units.forEach((u, ui) => u.notes.forEach((n, q) => {
+        if (!n.rings || n.srcJ === undefined || droppedPerUnit[ui][q]) return;
+        for (let later = ui + 1; later < units.length && later <= ui + RING_UNITS; later++) {
+            const next = units[later].notes;
+            if (!next.some((x) => x.rings) || next.some((x) => x.srcJ === n.srcJ)) break;
+            if (later === ui + 1 && u.notes.length === 1 && next.length === 1) ringsInto[later] = true;
+            else ringing.push([ui, q, later]);
+        }
+    }));
+
     const transTable = Array.from({ length: P }, (_, a) => Float64Array.from({ length: P }, (_, b) => shiftCost(Math.abs(a - b))));
     const jumpTable = Array.from({ length: S }, (_, pj) => Float64Array.from({ length: S }, (_, j) => stringJumpCost(pj, j, m)));
     let assign = null;
     let prefs = null;
-    const passes = links.length ? LINK_PASSES : 1;
+    let avoid = null; // per unit, the strings that earlier notes ring on
+    const passes = links.length || ringing.length ? LINK_PASSES : 1;
     const totalStates = P * S;
     for (let pass = 0; pass < passes; pass++) {
         const NB = units.length;
@@ -278,8 +352,9 @@ export function planFingering({ units, player, capo = 0, maxFret = 24 }) {
                 if (prefs) {
                     for (const [lq, pj] of prefs[ui]) if (cand.c[lq] && !cand.c[lq].dropped && cand.c[lq].j !== pj) cost += LINK_COST;
                 }
+                if (avoid) for (const j of avoid[ui]) if (cand.c.some((x) => !x.dropped && x.j === j)) cost += RING_COST;
                 const sj = cand.singleJ;
-                const jRow = jumpTable[sj];
+                const jRow = ringsInto[ui] && sj < m ? jumpTable[sj].map((v, pj) => (pj === sj ? v + RING_COST : v)) : jumpTable[sj];
                 if (cand.pos !== null) {
                     const p = cand.pos;
                     const dst = p * S + sj;
@@ -310,7 +385,9 @@ export function planFingering({ units, player, capo = 0, maxFret = 24 }) {
         }
         const changed = !assign || next.some((c, ui) => c.c.some((x, q) => x.j !== assign[ui].c[q].j));
         assign = next;
-        if (!links.length || !changed) break;
+        if (passes === 1 || !changed) break;
+        avoid = units.map(() => []);
+        for (const [ui, q, later] of ringing) if (!assign[ui].c[q].dropped) avoid[later].push(assign[ui].c[q].j);
         prefs = units.map(() => []);
         for (const [ui, q, pu, pq] of links) {
             if (!assign[pu].c[pq].dropped) prefs[ui].push([q, assign[pu].c[pq].j]);

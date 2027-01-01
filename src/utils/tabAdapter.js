@@ -223,17 +223,23 @@ export function restoreScoreAdaptation(score, instrumentMode = getInstrumentMode
     }
 }
 
-function pickAlignment(tab, player, pitches) {
+/**
+ * How many strings to move the tab over: its string i is played on string i + k. Each note costs the frets it moves, or
+ * MISSING_STRING_PENALTY where it cannot be played. Counting playable notes alone is not enough: a part that is mostly
+ * on a top string the guitar lacks would put every other string five frets out to keep it. reachOnly does count
+ * them alone, for choosing a capo, which makes up for such an offset.
+ */
+function pickAlignment(tab, player, pitches, { reachOnly = false } = {}) {
     const n = tab.length;
     const m = player.length;
     let best = null;
     for (let k = -(n - 1); k <= m - 1; k++) {
-        let playable = 0;
+        let noteCost = 0;
         for (const { i, pitch } of pitches) {
             const j = i + k;
-            if (j < 0 || j >= m) continue;
-            const fret = pitch - player[j];
-            if (fret >= 0 && fret <= MAX_FRET) playable++;
+            const fret = j < 0 || j >= m ? -1 : pitch - player[j];
+            if (fret < 0 || fret > MAX_FRET) noteCost += MISSING_STRING_PENALTY;
+            else if (!reachOnly) noteCost += Math.abs(tab[i] - player[j]);
         }
         let offsetCost = 0;
         for (let i = 0; i < n; i++) {
@@ -241,10 +247,10 @@ function pickAlignment(tab, player, pitches) {
             offsetCost += (j < 0 || j >= m) ? MISSING_STRING_PENALTY : Math.abs(tab[i] - player[j]);
         }
         const better = !best
-            || playable > best.playable
-            || (playable === best.playable && (offsetCost < best.offsetCost
+            || noteCost < best.noteCost
+            || (noteCost === best.noteCost && (offsetCost < best.offsetCost
                 || (offsetCost === best.offsetCost && Math.abs(k) < Math.abs(best.k))));
-        if (better) best = { k, playable, offsetCost };
+        if (better) best = { k, noteCost, offsetCost };
     }
     return best.k;
 }
@@ -344,11 +350,11 @@ function adaptStaff(track, staff, pref, tuning, bars = staff.bars) {
         return { notes: moved, remapped: 0, unplayable: 0, harmonics: 0, capo: orig.capo, from: tab, to: player, semitones };
     }
 
-    const k = pickAlignment(tab, player, pitches);
     let capo = 0;
     if (pref.method === 'capo') {
-        capo = Number.isInteger(pref.capo) ? Math.min(MAX_CAPO, Math.max(0, pref.capo)) : pickAutoCapo(tab, player, k);
+        capo = Number.isInteger(pref.capo) ? Math.min(MAX_CAPO, Math.max(0, pref.capo)) : pickAutoCapo(tab, player, pickAlignment(tab, player, pitches, { reachOnly: true }));
     }
+    const k = pickAlignment(tab, player.map((open) => open + capo), pitches);
 
     const summary = { notes: 0, remapped: 0, unplayable: 0, harmonics: 0 };
 
@@ -362,14 +368,17 @@ function adaptStaff(track, staff, pref, tuning, bars = staff.bars) {
             const o = note._adaptOrig;
             if (!o || !isStringedNote(note) || o.string < 1 || o.string > n) continue;
             const i = n - o.string;
-            const staticJ = i + k;
+            // A string the guitar lacks belongs to the nearest one it has
+            const staticJ = Math.min(m - 1, Math.max(0, i + k));
             const link = note.isTieDestination ? note.tieOrigin : (note.slideOrigin || note.hammerPullOrigin);
-            const harmonic = note.harmonicType && note.harmonicType !== 0 && staticJ >= 0 && staticJ < m;
+            const harmonic = note.harmonicType && note.harmonicType !== 0 && staticJ === i + k;
             unit.push({
                 pitch: tab[i] + o.fret + orig.capo,
                 staticJ,
                 srcFretted: o.fret > 0,
                 srcFret: o.fret,
+                srcJ: i,
+                rings: Boolean(note.isLetRing),
                 // Harmonic nodes are fret positions, so keep the position relative to the capo
                 fixed: harmonic ? { j: staticJ, fret: Math.max(0, o.fret) } : undefined,
                 id: note,
