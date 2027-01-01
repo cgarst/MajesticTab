@@ -10,24 +10,26 @@ const BRITISH = 'British cabinet.wav';
 const MODERN = 'Modern cabinet.wav';
 const BASS = 'Bass cabinet.wav';
 
-// Each preset: name, capture, cabinet, then what differs from a plain one
+// Each preset: name, capture, cabinet, then what differs from a plain one. level_db brings every preset to about
+// -18 LUFS (the leads 2 dB over it), measured through the engine with dry guitar and bass recordings: the captures' own loudness figures leave
+// them far apart. Measure again when a capture, cabinet, drive or pedal here changes.
 const RIGS = [
     ['sample-rock', 'Rock', [
         ['Clean', 'American clean.nam', BRITISH, { post: ['reverb'] }],
-        ['Rhythm', 'British crunch.nam', BRITISH],
-        ['Lead', 'British crunch.nam', BRITISH, { input_db: 8, post: ['delay'] }]]],
+        ['Rhythm', 'British crunch.nam', BRITISH, { level_db: 1 }],
+        ['Lead', 'British crunch.nam', BRITISH, { input_db: 8, level_db: 1.5, post: ['delay'] }]]],
     ['sample-modern', 'Modern', [
-        ['Clean', 'Solid-state clean.nam', MODERN, { pre: ['chorus'], post: ['reverb'] }],
-        ['Rhythm', 'Modern high gain.nam', MODERN, { gate_db: -55 }],
-        ['Lead', 'Modern high gain.nam', MODERN, { gate_db: -55, post: ['delay'] }]]],
+        ['Clean', 'Solid-state clean.nam', MODERN, { input_db: 6, level_db: 10.5, pre: ['chorus'], post: ['reverb'] }],
+        ['Rhythm', 'Modern high gain.nam', MODERN, { gate_db: -55, level_db: -2 }],
+        ['Lead', 'Modern high gain.nam', MODERN, { gate_db: -55, level_db: -0.5, post: ['delay'] }]]],
     ['sample-vintage', 'Vintage', [
-        ['Clean', 'British chime.nam', BRITISH, { input_db: -6, post: ['reverb'] }],
-        ['Rhythm', 'British chime.nam', BRITISH, { input_db: 3 }],
-        ['Lead', 'Boutique overdrive.nam', BRITISH, { post: ['delay'] }]]],
+        ['Clean', 'British chime.nam', BRITISH, { input_db: -6, level_db: -3.5, post: ['reverb'] }],
+        ['Rhythm', 'British chime.nam', BRITISH, { input_db: 3, level_db: -7.5 }],
+        ['Lead', 'Boutique overdrive.nam', BRITISH, { level_db: 4, post: ['delay'] }]]],
     ['sample-bass', 'Bass', [
-        ['Clean', 'Bass amp.nam', BASS, { pre: ['compressor'] }],
+        ['Clean', 'Bass amp.nam', BASS, { level_db: 6.5, pre: ['compressor'] }],
         ['Rhythm', 'Bass amp.nam', BASS, { input_db: 6, pre: ['compressor'] }],
-        ['Lead', 'Bass amp.nam', BASS, { input_db: 12, pre: ['eq'] }]]],
+        ['Lead', 'Bass amp.nam', BASS, { input_db: 12, level_db: -3.5, pre: ['eq'] }]]],
 ];
 
 export const SAMPLE_IDS = RIGS.map(([id]) => id);
@@ -50,8 +52,8 @@ export async function sampleRigs(ids, keep, pedal) {
     const rigs = [];
     for (const [id, name, list] of RIGS.filter(([id]) => ids.includes(id))) {
         const presets = [];
-        for (const [title, nam, cab, { gate_db = -60, input_db = 0, pre = [], post = [] } = {}] of list) {
-            presets.push({ name: title, nam: await file(nam), cab: await file(cab), gate_db, input_db, level_db: 0,
+        for (const [title, nam, cab, { gate_db = -60, input_db = 0, level_db = 0, pre = [], post = [] } = {}] of list) {
+            presets.push({ name: title, nam: await file(nam), cab: await file(cab), gate_db, input_db, level_db,
                 pre: pre.map(pedal), post: post.map(pedal) });
         }
         rigs.push({ id, name, presets });
