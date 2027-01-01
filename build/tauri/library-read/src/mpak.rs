@@ -359,7 +359,12 @@ pub(crate) fn flatten_stem_layer(recordings: &[Value]) -> Vec<Value> {
 
 /// The summary of a pack as the merge reads it: scores and recordings with their sync files, plus the warnings.
 pub fn read_pack_summary<S: ByteSource>(source: S) -> R<Value> {
-    let mut opened = open_mpak(source)?;
+    read_pack_summary_with(source, true)
+}
+
+/// The same; without `read_scores` the score files are only looked up (see `open_mpak_with`).
+pub fn read_pack_summary_with<S: ByteSource>(source: S, read_scores: bool) -> R<Value> {
+    let mut opened = open_mpak_with(source, &LIMITS, false, read_scores)?;
     let manifest = opened.manifest.clone();
     let m = manifest.as_object().unwrap();
     let mut warnings = opened.warnings.clone();

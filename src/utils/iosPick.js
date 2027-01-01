@@ -44,9 +44,9 @@ export async function readDocument({ path, name }) {
     return new File([bytes], name, { type: TYPES[extOf(name)] || '', lastModified: info.mtime ? new Date(info.mtime).getTime() : Date.now() });
 }
 
-// For files too large to hold in memory (a backup, a separation model): read by range. It has only name, size and
-// slice(start, end).arrayBuffer(), which is all their readers use.
-async function rangedDocument({ path, name }) {
+// For files too large to hold in memory (a backup, a separation model, a song pack): read by range. It has name, size,
+// slice(start, end).arrayBuffer() and, for a reader that does want all of it, arrayBuffer().
+export async function rangedDocument({ path, name }) {
     const { fs } = tauri();
     const { size } = await fs.stat(path);
     const read = async (start, end) => {
@@ -65,8 +65,11 @@ async function rangedDocument({ path, name }) {
             await handle.close();
         }
     };
-    return { name, size, slice: (start = 0, end = size) => ({ arrayBuffer: () => read(start, Math.min(end, size)) }) };
+    return { name, size, arrayBuffer: () => read(0, size), slice: (start = 0, end = size) => ({ arrayBuffer: () => read(start, Math.min(end, size)) }) };
 }
+
+/** A chosen file for its reader: a song pack is read in pieces, anything else whole. */
+export const openDocument = (doc) => (/\.mpak$/i.test(doc.name) ? rangedDocument(doc) : readDocument(doc));
 
 /**
  * Stands in for input.click() on a file input. In the iPhone and iPad app the document picker opens instead, and the
@@ -80,9 +83,10 @@ export async function openFileInput(input, { ranged = false } = {}) {
     try {
         const picked = await pickDocuments({ multiple: input.multiple, accept: input.accept });
         for (const doc of picked) {
-            files.push(await (ranged ? rangedDocument(doc) : readDocument(doc)));
+            const file = await (ranged ? rangedDocument(doc) : openDocument(doc));
+            files.push(file);
             // The picker's copy has been read into memory
-            if (!ranged) await tauri().fs.remove(doc.path).catch(() => {});
+            if (file instanceof File) await tauri().fs.remove(doc.path).catch(() => {});
         }
     } catch (err) {
         console.warn('Could not read the chosen file:', err);

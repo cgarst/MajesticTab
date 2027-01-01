@@ -169,7 +169,7 @@ async function computeAdds(row) {
     let adds = null;
     if (row.pick) {
         try {
-            const { header } = await readMpak(await row.entry.getFile());
+            const { header } = await readMpak(await row.entry.getFile(), { scores: false });
             const song = knownSong(row.pick);
             const holds = songHolds(song ? getFolderLibrary()?.getSong(song.id) : null);
             adds = await packAdds({ manifest: header, song, ...holds });
@@ -326,7 +326,7 @@ function makeRow(entry, i) {
 async function packSongOf(row) {
     if (row.packSong === undefined) {
         try {
-            const { header } = await readMpak(await row.entry.getFile());
+            const { header } = await readMpak(await row.entry.getFile(), { scores: false });
             row.packSong = header?.song || {};
             row.packScores = (header?.scores || []).map((x) => x.sha256).filter(Boolean);
         } catch { row.packSong = null; }
@@ -693,19 +693,19 @@ function setKind(row, kind) {
 /** One row into the folder library: an album row is a book (a PDF), a song row goes into its song folder (a .mpak kept as it is). 'done' or 'skipped'; throws on a failure. */
 export async function importToFolder(lib, row, file) {
     const pick = row.pick;
-    const data = new Uint8Array(await file.arrayBuffer());
+    const bytes = async () => new Uint8Array(await file.arrayBuffer());   // a pack is not read whole
     if (row.replaces) {
         const { path, rel, pack } = row.replaces;
         let req;
         if (pack) {
             // the scores of the old pack, by their id in it, move to the new pack's
-            const now = new Map(((await readMpak(file)).header.scores || []).map((x) => [x.id, x.sha256]));
+            const now = new Map(((await readMpak(file, { scores: false })).header.scores || []).map((x) => [x.id, x.sha256]));
             const moved = (lib.getSong(path)?.scores || []).flatMap((s) => s.sources.filter((x) => x.kind === 'pack' && x.pack === rel).map((x) => [s.sha256, now.get(x.packScoreId)]))
                 .filter(([from, to]) => to && from !== to);
-            req = { rel, data, moved };
+            req = { rel, file, moved };
         } else {
             const meta = await detectFileMetadata(file, file.name).catch(() => null);
-            req = { rel, data, tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || null, hasEmbeddedAudio: meta ? Boolean(meta.hasEmbeddedAudio) : null };
+            req = { rel, data: await bytes(), tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || null, hasEmbeddedAudio: meta ? Boolean(meta.hasEmbeddedAudio) : null };
         }
         const out = await lib.replaceScore(path, req, { reread: false });
         if (!out?.ok) throw new Error(out?.reason || 'not replaced');
@@ -730,11 +730,11 @@ export async function importToFolder(lib, row, file) {
     };
     let req;
     if (row.entry.ext === 'mpak') {
-        const header = (await readMpak(file)).header;
-        req = { ...into, pack: { name: file.name, data, scoreHashes: (header.scores || []).map((x) => x.sha256).filter(Boolean) } };
+        const header = (await readMpak(file, { scores: false })).header;
+        req = { ...into, pack: { name: file.name, file, scoreHashes: (header.scores || []).map((x) => x.sha256).filter(Boolean) } };
     } else {
         const meta = await detectFileMetadata(file, file.name).catch(() => null);
-        req = { ...into, scores: [{ name: file.name, data, tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || null, hasEmbeddedAudio: Boolean(meta?.hasEmbeddedAudio) }] };
+        req = { ...into, scores: [{ name: file.name, data: await bytes(), tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || null, hasEmbeddedAudio: Boolean(meta?.hasEmbeddedAudio) }] };
     }
     const out = await lib.addMusic(req, { reread: false });   // the tree is read once, after the run
     if (!out?.ok) throw new Error(out?.reason || 'not added');

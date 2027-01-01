@@ -73,14 +73,14 @@ export async function reloadTabMetadata({ lib = getFolderLibrary(), onProgress =
 }
 
 /**
- * The details of the Guitar Pro scores in a .mpak's bytes, read in memory (nothing is written): [{ sha256, details: { tuning?, stringCount?, hasEmbeddedAudio? } }].
+ * The details of the Guitar Pro scores in a .mpak (a File, its bytes, or a source read in pieces; nothing is written): [{ sha256, details: { tuning?, stringCount?, hasEmbeddedAudio? } }].
  * Used when a pack is added, so a pack song is listed with its tuning at once. A pack that cannot be read, or a score with nothing to give, is left out.
  */
-export async function packScoreDetails(data) {
+export async function packScoreDetails(pack) {
     const out = [];
     try {
         const { unpackMpak } = await import('./mpak.js');
-        const u = await unpackMpak(new File([data], 'pack.mpak'));
+        const u = await unpackMpak(pack);
         const unzip = globalThis.fflate?.unzipSync;
         for (const { score, file: read, open } of [{ score: u.score, file: u.tabFile }, ...(u.otherScores || [])]) {
             if (!score?.sha256 || !GP_FORMAT.test(score.format || '')) continue;

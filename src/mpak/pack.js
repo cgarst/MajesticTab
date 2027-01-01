@@ -312,9 +312,9 @@ export async function derivedPackId(scoreSha256) {
 }
 
 /** The summary of a pack as the library merge reads it: scores and recordings with their sync files, plus the warnings. */
-export async function packSummary(source) {
+export async function packSummary(source, { scores = true } = {}) { // scores false: the score files are only looked up, not read
     const pack = await newPack();
-    return (await pack.read({ op: 'summary' }, source)).ok;
+    return (await pack.read({ op: 'summary', scores }, source)).ok;
 }
 
 /** Whether a sync file is a list of bar times: its points are bare numbers, the start of each played bar in seconds (SPEC section 9.1). */

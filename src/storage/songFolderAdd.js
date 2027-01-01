@@ -10,7 +10,7 @@
 import { ConflictError } from './contract.js';
 import { cleanLayoutName, uniqueName, foldName, RESERVED_TOP_LEVEL, RESERVED_IN_SONG } from './layoutNames.js';
 import { updateSongJson, putSongIndex } from './songJson.js';
-import { packSummaryOfBytes } from './packSyncs.js';
+import { packSourceOf, sameAsStored, checkedPackSummary, writeSource } from './packFile.js';
 import { libraryRule } from './libraryRules.js';
 import { sha256 } from '../utils/sha256.js';
 import { isTextTabRel, textTabId } from './songView.js';
@@ -102,7 +102,7 @@ function tabDetails(s) {
  * @param req.path    the song folder to add to (a song already in the library), instead of finding it from `song`
  * @param req.song    { title, artist, album, isCustom?, folderPath?, year?, trackNumber?, recordingMbid?, artistMbid?, albumMbid? }
  * @param req.scores  [{ name, data, label?, tuning?, stringCount?, sourceUrl?, sourceWebsite?, videoLinks?, provenance? }]  score files (any SCORE_EXTENSIONS)
- * @param req.pack    { name, data, scoreHashes?: [sha256] } a .mpak, kept as it is; `scoreHashes` (its scores) make a second add of the same pack, or of a score it holds, a no-op
+ * @param req.pack    { name, file | data, scoreHashes?: [sha256] } a .mpak, kept as it is and read in pieces from `file` (see packFile.js); `scoreHashes` (its scores) make a second add of the same pack, or of a score it holds, a no-op
  * @param req.known   the song folder paths the library has (to reuse a folder's spelling and find the song)
  * @param req.have    sha256 values of the scores the song already has (loose or in a pack), when the caller knows them; otherwise the folder's loose files are hashed
  * @param req.makeDefault  what is added becomes the song's default tab: a new pack's first score, else the first new score (default true)
@@ -134,34 +134,32 @@ export async function addToSongFolder(store, { song = {}, path: into = null, sco
 
     const added = [], skipped = [], scoreBytesHashes = [], indexScores = [];
     let packOut = null, indexPack = null;
-    const writeNew = async (name, bytes, fallback) => {
+    const writeNew = async (name, given, fallback) => {   // given: the file's bytes, or a pack's source (packFile.js)
         const file = uniqueName(cleanLayoutName(name, { kind: 'file', fallback }), taken, { kind: 'file' });
         taken.add(foldName(file));
-        await store.write(`${prefix}${file}`, bytes, { ifVersion: null });
+        if (given instanceof Uint8Array) await store.write(`${prefix}${file}`, given, { ifVersion: null });
+        else await writeSource(store, `${prefix}${file}`, given, { ifVersion: null });
         const back = await store.stat(`${prefix}${file}`);
-        if (!back || (back.size != null && back.size !== bytes.byteLength)) throw new Error(`${file} could not be checked after it was written`);
+        if (!back || (back.size != null && back.size !== (given.byteLength ?? given.size))) throw new Error(`${file} could not be checked after it was written`);
         return file;
     };
     const fail = (err) => ({ ok: false, reason: err instanceof ConflictError ? 'conflict' : (err?.message || 'error'), path, added, skipped });
 
     try {
         if (pack) {
-            const bytes = toBytes(pack.data);
+            const source = packSourceOf(pack);
             const hashes = Array.isArray(pack.scoreHashes) ? pack.scoreHashes : [];
-            const packHash = await sha256(bytes);
-            const samePack = await (async () => {
-                for (const e of top) {
-                    if (!/\.mpak$/i.test(e.path) || (e.size != null && e.size !== bytes.byteLength)) continue;
-                    try { if (await sha256(toBytes(await store.read(e.path))) === packHash) return e.path.slice(prefix.length); } catch { /* not it */ }
-                }
-                return null;
-            })();
+            let samePack = null;
+            for (const e of top) {
+                if (!/\.mpak$/i.test(e.path)) continue;
+                try { if (await sameAsStored(store, e, source)) { samePack = e.path.slice(prefix.length); break; } } catch { /* not it */ }
+            }
             if (samePack || (hashes.length && hashes.every((h) => held.has(h)))) packOut = { file: samePack, added: false };
             else {
-                const file = await writeNew(pack.name || `${text(song.title) || 'Song'}.mpak`, bytes, 'Song.mpak');
+                const summary = await checkedPackSummary(source);   // before anything is written: it throws for a damaged pack
+                const file = await writeNew(pack.name || `${text(song.title) || 'Song'}.mpak`, source, 'Song.mpak');
                 packOut = { file, added: true };
-                const summary = pack.summary || await packSummaryOfBytes(bytes);
-                if (summary) indexPack = { file, size: bytes.byteLength, summary: await libraryRule('slimSummary', { summary }) };
+                if (summary) indexPack = { file, size: source.size, summary: await libraryRule('slimSummary', { summary }) };
                 for (const h of hashes) held.add(h);
             }
         }

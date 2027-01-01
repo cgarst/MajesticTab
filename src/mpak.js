@@ -18,6 +18,7 @@ import {
     placeBarTimes,
     isBarTimes,
 } from './mpak/pack.js';
+import { asByteSource } from './mpak/byteSource.js';
 import { sha256 } from './utils/sha256.js';
 import { flattenStemLayer, nestStemLayer, recordingSources } from './mpak/stemLayer.js';
 import { decodeText } from './utils/decodeText.js';
@@ -854,41 +855,6 @@ export function nativeMpakSource({ name, path, size }) {
     };
 }
 
-async function toUint8(chunk) {
-    if (chunk instanceof Uint8Array) return chunk;
-    if (chunk instanceof ArrayBuffer) return new Uint8Array(chunk);
-    if (ArrayBuffer.isView(chunk)) return new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-    if (chunk && typeof chunk.arrayBuffer === 'function') return new Uint8Array(await chunk.arrayBuffer());
-    return new Uint8Array(0);
-}
-
-// Converts a File, Blob, Uint8Array, ArrayBuffer, or `{ name, size, read(start, end) }` into a spec ByteSource.
-function asByteSource(input) {
-    if (!input) return { name: '', size: 0, read: async () => new Uint8Array(0) };
-    if (typeof input.read === 'function') {
-        return {
-            name: input.name || '',
-            size: input.size ?? 0,
-            read: async (start, end) => toUint8(await input.read(start, end)),
-        };
-    }
-    if (input instanceof Uint8Array || input instanceof ArrayBuffer || ArrayBuffer.isView(input)) {
-        const u8 = input instanceof Uint8Array
-            ? input
-            : (input instanceof ArrayBuffer ? new Uint8Array(input) : new Uint8Array(input.buffer, input.byteOffset, input.byteLength));
-        return {
-            name: input.name || '',
-            size: u8.byteLength,
-            read: async (start, end) => u8.subarray(start, Math.min(end, u8.byteLength)),
-        };
-    }
-    return {
-        name: input.name || '',
-        size: input.size ?? 0,
-        read: async (start, end) => new Uint8Array(await input.slice(start, end).arrayBuffer()),
-    };
-}
-
 /** Parses a v1 .mpak bundle: `{ header, opened, part }`. Throws MpakError for invalid bundles. */
 export async function readMpak(input, options = {}) {
     const opened = await coreOpenMpak(asByteSource(input), options);
@@ -988,8 +954,8 @@ export async function unpackMpak(input, options = {}) {
             } };
             return other;
         });
-    // packFile: the pack as it was given (a File or Blob), so the folder library can keep it byte for byte
-    return { header, opened, part: opened, tabFile, score, otherScores, packName: input?.name || '', packFile: input && typeof input.arrayBuffer === 'function' ? input : null };
+    // packFile: the pack as it was given (a File, or a source read in pieces), so the folder library can keep it byte for byte
+    return { header, opened, part: opened, tabFile, score, otherScores, packName: input?.name || '', packFile: typeof input?.size === 'number' ? input : null };
 }
 
 /**
@@ -1082,7 +1048,7 @@ export async function openMpak(file, options = {}) {
             if (targetSongId && pathLibrary(targetSongId)) {
                 // The pack goes into the song's folder as it is, and the song then opens from there
                 const { folderLibraryOn } = await import('./folderLibraryAdd.js');
-                const out = await folderLibraryOn()?.addMusic({ path: targetSongId, pack: { name: file?.name || 'Song.mpak', data: new Uint8Array(await file.arrayBuffer()), scoreHashes: (header.scores || []).map((x) => x.sha256).filter(Boolean) } });
+                const out = await folderLibraryOn()?.addMusic({ path: targetSongId, pack: { name: file?.name || 'Song.mpak', file, scoreHashes: (header.scores || []).map((x) => x.sha256).filter(Boolean) } });
                 if (out?.ok) {
                     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('libraryDataChanged'));
                     const { openLibraryPath } = await import('./fileProviders.js');

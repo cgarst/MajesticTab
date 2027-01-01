@@ -354,7 +354,7 @@ async function handlePickedFile(file, options = {}) {
                 return false;
             }
             const req = mpakBundle?.packFile
-                ? { path: targetId, pack: { name: mpakBundle.packFile.name, data: new Uint8Array(await mpakBundle.packFile.arrayBuffer()), scoreHashes: (mpakBundle.header?.scores || []).map((x) => x.sha256).filter(Boolean) } }
+                ? { path: targetId, pack: { name: mpakBundle.packFile.name, file: mpakBundle.packFile, scoreHashes: (mpakBundle.header?.scores || []).map((x) => x.sha256).filter(Boolean) } }
                 : { path: targetId, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), label: file.name, tuning: file.tabTuning?.tuning || meta?.primaryTuning || null, stringCount: meta?.stringCount || null, hasEmbeddedAudio: Boolean(meta?.hasEmbeddedAudio), sourceUrl: file.sourceUrl || null, sourceWebsite: file.sourceWebsite || null, ...(file.provenance ? { provenance: file.provenance } : {}) }] };
             const out = pathLibrary(targetId) ? await folderLibraryOn()?.addMusic(req) : null;
             if (!out?.ok) throw new Error(out?.reason || 'not added');

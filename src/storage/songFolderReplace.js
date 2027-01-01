@@ -4,27 +4,30 @@
 // Pure with respect to the app: works on any store of contract.js.
 import { ConflictError } from './contract.js';
 import { readSongJson, updateSongJson } from './songJson.js';
+import { packSourceOf, checkedPackSummary, writeSource } from './packFile.js';
 import { sha256 } from '../utils/sha256.js';
 
 const toBytes = (d) => (d instanceof Uint8Array ? d : new Uint8Array(d));
 
 /**
- * @param req { rel (the file's path inside the song folder), data, tuning?, stringCount?, hasEmbeddedAudio? (true or false, from the new file; left out when not known), moved? }
+ * @param req { rel (the file's path inside the song folder), data (or `file` with `moved`: a pack, read in pieces), tuning?, stringCount?, hasEmbeddedAudio? (true or false, from the new file; left out when not known), moved? }
  *   `moved` is for a pack, [[old score sha256, new score sha256]]: the old pack is not read (it may be in the cloud only)
- * @returns { ok: true, changed, sha256, version } | { ok: false, reason }
+ * @returns { ok: true, changed, sha256 (null for a pack given as `file`), version } | { ok: false, reason }
  */
-export async function replaceScoreFile(store, songPath, { rel, data, tuning = null, stringCount = null, hasEmbeddedAudio = null, moved = null }) {
+export async function replaceScoreFile(store, songPath, { rel, data = null, file = null, tuning = null, stringCount = null, hasEmbeddedAudio = null, moved = null }) {
     const full = `${songPath}/${rel}`;
-    const bytes = toBytes(data);
-    if (!bytes.byteLength) return { ok: false, reason: 'empty-file' };
+    const source = file && moved ? packSourceOf({ file }) : null;
+    const bytes = source ? null : toBytes(data);
+    if (!(source ? source.size : bytes.byteLength)) return { ok: false, reason: 'empty-file' };
     try {
         const entry = await store.stat(full);
         if (!entry) return { ok: false, reason: 'missing' };
         const before = moved ? null : await sha256(toBytes(await store.read(full)));
-        const after = await sha256(bytes);
-        if (before === after) return { ok: true, changed: false, sha256: after, version: entry.version };
+        const after = source ? null : await sha256(bytes);
+        if (!source && before === after) return { ok: true, changed: false, sha256: after, version: entry.version };
         const pairs = new Map(moved || [[before, after]]);
-        const { version } = await store.write(full, bytes, { ifVersion: entry.version });
+        if (source) await checkedPackSummary(source);   // throws for a damaged pack, which must not replace a good one
+        const { version } = source ? await writeSource(store, full, source, { ifVersion: entry.version }) : await store.write(full, bytes, { ifVersion: entry.version });
         if (await readSongJson(store, songPath)) {
             await updateSongJson(store, songPath, (doc) => {
                 // a loose text tab is keyed by its name, so its entry stays where it is

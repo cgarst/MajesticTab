@@ -7,7 +7,7 @@
 // chosen folder's own name down. Nothing is read until getFile() is called.
 
 import { SUPPORTED_TAB_EXTENSIONS } from '../utils/fileHandlingUtils.js';
-import { hasIosPicker, pickDocuments, readDocument } from '../utils/iosPick.js';
+import { hasIosPicker, pickDocuments, openDocument, rangedDocument } from '../utils/iosPick.js';
 
 const tauri = () => window.__TAURI__;
 const hasNative = () => !hasIosPicker() && typeof tauri()?.dialog?.open === 'function' && typeof tauri()?.fs?.readDir === 'function';
@@ -54,7 +54,7 @@ async function scanNative(onProgress, signal, kind) {
                 entries.push({
                     path: [...dirs.slice(1), item.name].join('/'), dirs, name: item.name, ext: extOf(item.name), size: null,
                     getSize: async () => (await fs.stat(path)).size,
-                    getFile: async () => new File([await fs.readFile(path)], item.name)
+                    getFile: async () => (extOf(item.name) === 'mpak' ? rangedDocument({ path, name: item.name }) : new File([await fs.readFile(path)], item.name))
                 });
                 onProgress?.(entries.length);
             }
@@ -128,7 +128,7 @@ async function scanDocuments(kind) {
     for (const doc of picked) {
         if (!isTab(doc.name) || skipFile(doc.name)) continue;
         const { size } = await tauri().fs.stat(doc.path);
-        entries.push({ path: doc.name, dirs: [], name: doc.name, ext: extOf(doc.name), size, getFile: () => readDocument(doc) });
+        entries.push({ path: doc.name, dirs: [], name: doc.name, ext: extOf(doc.name), size, getFile: () => openDocument(doc) });
     }
     return { rootName: entries.length ? 'Chosen files' : 'Folder', entries: entries.sort(natural) };
 }

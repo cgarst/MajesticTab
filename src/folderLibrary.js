@@ -744,11 +744,11 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             // a text tab's id is its name; its bytes' hash is `hash`. A folder not read yet (made since the last read, or new) is hashed by the writer (null)
             const have = target && !pendingPaths.has(target.path) ? (target.scores || []).flatMap((x) => [x.sha256, x.hash]).filter(Boolean) : null;
             const out = await addToSongFolder(await ensureStore(), { ...req, known, have });
-            if (out.ok && out.pack?.added && req.pack?.data) {
+            if (out.ok && out.pack?.added) {
                 // a pack's scores carry their tuning, string count and audio only inside the file: read them now so song.json lists them as it does for a loose tab
                 try {
                     const { packScoreDetails } = await import('./folderLibraryTabMeta.js');
-                    const found = await packScoreDetails(req.pack.data);
+                    const found = await packScoreDetails(req.pack.file || req.pack.data);
                     if (found.length) await updateSongJson(store, out.path, (doc) => { for (const { sha256, details } of found) doc.tabs[sha256] = fillTabDetails({ ...(doc.tabs[sha256] ?? {}) }, details); });
                 } catch (err) { console.warn('The details of the pack\'s scores were not saved:', err); }
             }

@@ -34,7 +34,7 @@ export async function saveOpenFileToFolder(file, song, tab = {}) {
         const scores = Array.isArray(unpacked.header?.scores) ? unpacked.header.scores : [];
         const own = unpacked.tabFile === file ? unpacked.score : (unpacked.otherScores || []).find((o) => o?.file === file)?.score;
         tabRef = own?.sha256 || scores[0]?.sha256 || null;
-        req = { song, pack: { name: unpacked.packFile.name || `${song.title}.mpak`, data: await bytesOf(unpacked.packFile), scoreHashes: scores.map((x) => x.sha256).filter(Boolean) } };
+        req = { song, pack: { name: unpacked.packFile.name || `${song.title}.mpak`, file: unpacked.packFile, scoreHashes: scores.map((x) => x.sha256).filter(Boolean) } };
     } else {
         req = { song, scores: [{ name: file.name, data: await bytesOf(file), label: tab.label || file.tabName || file.name, tuning: tab.tuning || null, stringCount: tab.stringCount || null, hasEmbeddedAudio: tab.hasEmbeddedAudio === true, sourceUrl: file.sourceUrl || null, sourceWebsite: file.sourceWebsite || null }] };
     }
@@ -121,7 +121,7 @@ export async function addMpakFileAsSong(file, extra = {}) {
     const { unpackMpak } = await import('./mpak.js');
     const { header } = await unpackMpak(file);
     const song = songMetaOf({ ...(header.song || {}), ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v != null && v !== '')) });
-    return lib.addMusic({ song, pack: { name: file.name, data: await bytesOf(file), scoreHashes: (header.scores || []).map((x) => x.sha256).filter(Boolean) } });
+    return lib.addMusic({ song, pack: { name: file.name, file, scoreHashes: (header.scores || []).map((x) => x.sha256).filter(Boolean) } });
 }
 
 /**

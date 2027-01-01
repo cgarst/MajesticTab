@@ -12,7 +12,7 @@
 
 use crate::check::{validate_manifest, ANCHOR_FORMATS};
 use crate::fail::{Fail, R};
-use crate::mpak::{derived_pack_id, open_mpak_with, parse_json, place_times, read_pack_summary, resolve_beats, resolve_sync};
+use crate::mpak::{derived_pack_id, open_mpak_with, parse_json, place_times, read_pack_summary_with, resolve_beats, resolve_sync};
 use crate::zip::*;
 use crate::zip_write::{central_record, deflated, end_records, local_header, Record, ZIP64_THRESHOLD};
 use serde_json::{json, Map, Value};
@@ -120,14 +120,15 @@ fn put(out: &mut Vec<u8>, bytes: &[u8]) -> Value {
 
 fn read_op(op: &str, q: &Value, source: Fed, out: &mut Vec<u8>) -> R<Value> {
     let limits = limits_of(q);
+    let read_scores = q.get("scores") != Some(&Value::Bool(false));
     Ok(match op {
         "directory" => {
             let mut source = source;
             Value::Array(read_directory_with(&mut source, &limits)?.iter().map(entry_json).collect())
         }
-        "summary" => read_pack_summary(source)?,
+        "summary" => read_pack_summary_with(source, read_scores)?,
         _ => {
-            let opened = open_mpak_with(source, &limits, true, q.get("scores") != Some(&Value::Bool(false)))?;
+            let opened = open_mpak_with(source, &limits, true, read_scores)?;
             let kept = opened.kept;
             let scores: Vec<Value> = kept
                 .scores
