@@ -79,8 +79,6 @@ const want = n => !ONLY || ONLY.includes(n);
 async function guitarFit() {
   const wait = async (js) => { for (let i = 0; i < 30 && !(await ev(js)); i++) await sleep(300); };
   await click('label[for="synthStringCount7"]'); await sleep(2500);
-  if (!(await ev(`document.querySelector('#adaptEnableSwitch').checked`))) await click('#adaptEnableSwitch');
-  await sleep(1200);
   await ev(`(() => { const s = document.querySelector('#adaptTuningSelect'); s.value = '7-String Standard'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await sleep(1500);
   await click('label[for="adaptMethodCapo"]'); await sleep(800);

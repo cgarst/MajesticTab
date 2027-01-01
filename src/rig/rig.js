@@ -738,9 +738,6 @@ function buildGuitarSection() {
     $('guitarToggleBtn').addEventListener('click', sync);
     $('guitarRigEdit').addEventListener('click', () => { $('guitarToggleBtn').click(); openRigModal(); });
     $('adaptMethodSoundLabel')?.style.removeProperty('display');
-    // With that choice the tab is not always rewritten, so the switch above it says what both do
-    const fitLabel = document.querySelector('label[for="adaptEnableSwitch"]');
-    if (fitLabel) fitLabel.textContent = 'Fit to my guitar';
     document.addEventListener('guitar:overrides-changed', sync);
     document.dispatchEvent(new CustomEvent('guitar:rig-changed'));
 }

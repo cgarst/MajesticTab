@@ -73,7 +73,7 @@ export const gpState = {
 
 /** The View controls and the scroll listener of a closed score let go of it, so it is not in memory while the next one loads. */
 function releaseScoreControls() {
-    for (const id of ['synthShowAllTracksBtn', 'tabTrackColorSwitch', 'adaptEnableSwitch', 'adaptTuningSelect', 'adaptCapoSelect', 'adaptPedal', 'adaptSections']) {
+    for (const id of ['synthShowAllTracksBtn', 'tabTrackColorSwitch', 'adaptTuningSelect', 'adaptCapoSelect', 'adaptPedal', 'adaptSections']) {
         const control = document.getElementById(id);
         if (control) control.onclick = control.onchange = null;
     }
@@ -1238,18 +1238,15 @@ export function syncGpAdaptUI(score) {
     const mine = pref || getUsualGuitar() || getMyInstrument();
     const enabled = !!pref;
 
-    const toggle = document.getElementById('adaptEnableSwitch');
     const controls = document.getElementById('adaptControls');
     const select = document.getElementById('adaptTuningSelect');
     const capoSelect = document.getElementById('adaptCapoSelect');
     const summaryEl = document.getElementById('adaptSummary');
-    const badge = document.getElementById('adaptStateBadge');
 
-    toggle.checked = enabled;
     controls.style.display = enabled ? '' : 'none';
-    if (badge) badge.style.display = enabled ? '' : 'none';
-    select.innerHTML = getAdaptTuningOptions(instrumentMode)
-        .map(t => `<option value="${t.shortName}" ${t.shortName === mine.tuningName ? 'selected' : ''}>${t.name}</option>`)
+    // The first choice, with no value, leaves the tab in its own tuning
+    select.innerHTML = '<option value="">As written</option>' + getAdaptTuningOptions(instrumentMode)
+        .map(t => `<option value="${t.shortName}" ${enabled && t.shortName === mine.tuningName ? 'selected' : ''}>${t.name}</option>`)
         .join('');
     capoSelect.innerHTML = ['auto', ...Array.from({ length: 9 }, (_, i) => String(i + 1))]
         .map(v => `<option value="${v}" ${String(mine.capo ?? 'auto') === v ? 'selected' : ''}>${v === 'auto' ? 'Auto' : 'Fret ' + v}</option>`)
@@ -1271,7 +1268,7 @@ export function syncGpAdaptUI(score) {
     const read = () => {
         const capoVal = capoSelect.value;
         return {
-            enabled: toggle.checked,
+            enabled: true,
             tuningName: select.value,
             method: document.querySelector('input[name="adaptMethodRadio"]:checked')?.value || 'shift',
             capo: capoVal === 'auto' ? 'auto' : parseInt(capoVal, 10),
@@ -1279,8 +1276,7 @@ export function syncGpAdaptUI(score) {
             ...(sectionsBox.checked && { sections: true })
         };
     };
-    toggle.onchange = () => applyGpTabAdaptation(toggle.checked ? read() : null);
-    select.onchange = () => applyGpTabAdaptation(read());
+    select.onchange = () => applyGpTabAdaptation(select.value ? read() : null);
     capoSelect.onchange = () => applyGpTabAdaptation(read());
     pedalBox.onchange = () => applyGpTabAdaptation(read());
     sectionsBox.onchange = () => applyGpTabAdaptation(read());

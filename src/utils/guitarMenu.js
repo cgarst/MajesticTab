@@ -100,8 +100,6 @@ export function initGuitarMenu() {
     if (stringsLabel) stringsLabel.textContent = 'Strings shown';
     strings.querySelector('#scoreCurrentStringsBadge')?.remove();
     const adaptLabel = adapt.querySelector('label.form-label');
-    if (adaptLabel) adaptLabel.textContent = 'Rewrite tab for my guitar';
-    adapt.querySelector('#adaptStateBadge')?.remove();
     adapt.querySelector('label[for="adaptCapoSelect"]')?.replaceChildren('Capo fret');
 
     const modeSection = document.createElement('div');

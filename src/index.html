@@ -418,17 +418,9 @@
 
     <!-- Adapt to My Tuning (GP only, opt-in per tab) -->
     <div class="mb-3" id="scoreOptionsAdaptSection" style="display: none;">
-      <div class="d-flex align-items-center justify-content-between mb-1">
-        <label class="form-label small mb-0 fw-semibold text-muted" for="adaptEnableSwitch">Tuning:</label>
-        <div class="d-flex align-items-center gap-2">
-          <span class="badge-theme-secondary" style="display: none;" id="adaptStateBadge">Adapted</span>
-          <div class="form-check form-switch mb-0">
-            <input class="form-check-input theme-switch" type="checkbox" id="adaptEnableSwitch">
-          </div>
-        </div>
-      </div>
-      <div id="adaptControls" style="display: none;">
-        <select class="form-select form-select-sm mb-2" id="adaptTuningSelect" aria-label="Your tuning"></select>
+      <label class="form-label small mb-1 fw-semibold text-muted" for="adaptTuningSelect">Your tuning</label>
+      <select class="form-select form-select-sm" id="adaptTuningSelect"></select>
+      <div class="mt-2" id="adaptControls" style="display: none;">
         <div class="hud-pill-group w-100 mb-2" role="group" aria-label="Adaptation method">
           <input type="radio" class="btn-check" name="adaptMethodRadio" id="adaptMethodShift" value="shift" autocomplete="off" checked>
           <label class="btn btn-sm" for="adaptMethodShift" style="flex: 1;">Shift Frets</label>
