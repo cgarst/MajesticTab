@@ -605,6 +605,8 @@ function toneMap() {
 
 const adaptSummary = () => window.gpState?.canvases?.[0]?.api?.score?._adaptSummary;
 const soundChosen = () => getTabAdaptPref(window.gpState?.currentFile)?.method === 'sound';
+/** The sections a pitch pedal is pressed for (Guitar, "Shift Frets"): the player's to do, only marked here. */
+const pedalSections = () => (adaptSummary()?.pedal ? adaptSummary().sections : null);
 /** The sections Guitar shifts the sound for, or null when it is shifted the same throughout. */
 const shiftedSections = () => (soundChosen() ? adaptSummary()?.sections || null : null);
 
@@ -624,7 +626,7 @@ function followTab() {
     const api = window.gpApi;
     const sections = shiftedSections();
     const presets = running && settings.auto;
-    if (!current || !api || (!presets && !sections)) return clearScoreMarks();
+    if (!current || !api || (!presets && !sections)) return clearScoreMarks('rig');
     const recording = getAudioSyncSession()?.tickNow();
     const playing = recording != null || isSynthPlaying();
     const speed = Number(api.playbackSpeed) || 1;
@@ -639,10 +641,11 @@ function followTab() {
     if (!bar) return;
     const base = adaptSummary()?.soundShift || 0;
     let shifts = null;
-    if (sections) {
+    const pedal = pedalSections();
+    if (sections || pedal) {
         shifts = current.map.map(() => base);
-        for (const part of sections) shifts.fill(part.semitones, part.from, part.to + 1);
-        if (running) setShift(shifts[bar.barIndex] ?? base);
+        for (const part of sections || pedal) shifts.fill(part.semitones, part.from, part.to + 1);
+        if (running && sections) setShift(shifts[bar.barIndex] ?? base);
     }
     let slots = null;
     if (presets) {
@@ -654,7 +657,7 @@ function followTab() {
             select(slot, false);
         }
     }
-    drawScoreMarks({ slots, shifts, base, bar: bar.barIndex, active: settings.active, names: settings.presets.map((p) => p.name), pick: pickStretch });
+    drawScoreMarks({ by: 'rig', slots, shifts, pedal: Boolean(pedal), base, bar: bar.barIndex, active: settings.active, names: settings.presets.map((p) => p.name), pick: pickStretch });
 }
 
 /** A preset chosen on the score for one stretch of bars (counted from 0). */
@@ -806,7 +809,7 @@ function sync() {
     } else if (!follow && followTimer) {
         clearInterval(followTimer);
         followTimer = 0;
-        clearScoreMarks();
+        clearScoreMarks('rig');
     }
     // The volume buttons and the cable change this without telling the page
     if (open && quietOutput() !== shownQuiet) render();

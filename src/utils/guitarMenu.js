@@ -6,7 +6,7 @@
 
 import { getScoreMaxStringsForMode, formatTuningFromMidi, getInstrumentMode, getDefaultGpStringCount, getTabStringCountPreference, getDefaultInstrumentMode, getTabInstrumentModePreference, setTabInstrumentModePreference } from './tuningUtils.js';
 import { markChanged } from './changedDot.js';
-import { getTabAdaptPref, getUsualGuitar, getSongGuitar, findAdaptTuning } from './tabAdapter.js';
+import { getTabAdaptPref, getUsualGuitar, getSongGuitar, findAdaptTuning, sameFit } from './tabAdapter.js';
 
 import { makeMenuFoot } from './menuFoot.js';
 import { showPanel, hidePanel, isShown, placePanel, outsideTapCloses } from './readerPanels.js';
@@ -51,8 +51,8 @@ function describeFit(file) {
         if (adapt) {
             const t = findAdaptTuning(adapt.tuningName);
             const shifted = adapt.method === 'sound' ? ', sound shifted' : '';
-            const capo = currentScore()?._adaptSummary?.capo;
-            parts.push(`${t?.shortName || adapt.tuningName}${adapt.method === 'capo' && capo ? `, capo ${capo}` : ''}${shifted}`);
+            const { capo, pedal } = currentScore()?._adaptSummary || {};
+            parts.push(`${t?.shortName || adapt.tuningName}${adapt.method === 'capo' && capo ? `, capo ${capo}` : ''}${shifted}${pedal ? `, pitch pedal down ${-pedal}` : ''}`);
         } else {
             parts.push('as written');
         }
@@ -67,11 +67,10 @@ function changedSettings(file) {
     const mode = getInstrumentMode();
     const strings = savedStrings(file);
     const fit = getTabAdaptPref(file);
-    const usual = getUsualGuitar();
     return {
         instrument: mode !== getDefaultInstrumentMode(),
         strings: Boolean(strings) && String(strings) !== String(getDefaultGpStringCount(mode)),
-        tuning: ['tuningName', 'method', ...(fit?.method === 'capo' ? ['capo'] : [])].some((key) => fit?.[key] !== usual?.[key])
+        tuning: !sameFit(fit, getUsualGuitar())
     };
 }
 

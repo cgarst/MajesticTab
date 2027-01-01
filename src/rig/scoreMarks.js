@@ -1,7 +1,7 @@
 // scoreMarks.js
 // The preset written over the score while the rig follows the tab: at each change, and more quietly at the start of
 // each line so it is never scrolled past. The one playing has the dot; pressing one picks another preset for that
-// stretch. Drawn over the notation from AlphaTab's bounds: nothing reflows and no export carries it.
+// stretch. Also where the sound is shifted by section, or a pitch pedal is to be pressed (utils/pedalMarks.js). Drawn over the notation from AlphaTab's bounds: nothing reflows and no export carries it.
 
 import { staffGroupBounds } from '../gpProcessor/gpPlayer.js';
 
@@ -10,8 +10,10 @@ const MAX_WORD = 28; // px: the tallest text that is words
 const MAX_LIFT = 40; // px above its own place
 let drawn = null; // { key, lookup, host, menu }
 let els = [];
+let owner = null; // who draws them: 'rig' or 'pedal'
 
 const shiftText = (n) => (n ? `Pitch ${n > 0 ? '+' : ''}${n}` : 'Real pitch');
+const pedalText = (n) => (n ? `Pedal on · \u2212${-n}` : 'Pedal off');
 
 /** Where to say what: every change, and the first bar of every other line. */
 export function markedBars(slots, lineStarts) {
@@ -26,7 +28,14 @@ export function markedBars(slots, lineStarts) {
     });
 }
 
-export function clearScoreMarks() {
+/** Takes the marks away, when they are the caller's. */
+export function clearScoreMarks(by) {
+    if (owner !== by) return;
+    owner = null;
+    wipe();
+}
+
+function wipe() {
     for (const el of els) el.remove();
     els = [];
     drawn = null;
@@ -95,26 +104,30 @@ function clear(el, svgRoot) {
 const placeOf = (block) => ({ x: parseFloat(block.style.left) || 0, y: parseFloat(block.style.top) || 0, w: parseFloat(block.style.width) || 1, h: parseFloat(block.style.height) || 1 });
 
 /**
+ * @param o.by who asks: 'rig', or 'pedal', which leaves the marks to the rig while it draws them
+ * @param o.pedal the shifts are a pedal's, for the player to press
  * @param o.slots one preset per written bar, or null when the presets do not follow the tab
  * @param o.shifts semitones of sound shift per written bar when it changes by section, else null; o.base is the usual one
  * @param o.bar the bar playback is in (from 0)
  * @param o.active the preset in use, which a switch by hand can make differ from the tab's
  * @param o.pick (firstBar, lastBar, slot) from a press
  */
-export function drawScoreMarks({ slots, shifts = null, base = 0, bar, active, names, pick }) {
+export function drawScoreMarks({ by, slots = null, shifts = null, pedal = false, base = 0, bar, active = 0, names = [], pick }) {
+    if (by === 'pedal' && owner === 'rig') return;
     const api = window.gpApi;
     const container = window.gpState?.canvases?.[0]?.container;
     const lookup = api?.renderer?.boundsLookup;
     const pages = document.querySelector('#output .gp-page-container');
     const host = pages || container?.querySelector('.at-cursors');
-    if (!lookup?.staffSystems?.length || !host) return clearScoreMarks();
+    if (!lookup?.staffSystems?.length || !host) return clearScoreMarks(by);
+    owner = by;
 
-    const key = `${slots?.join('')}|${shifts?.join(',')}|${bar}|${active}|${names.join('|')}`;
+    const key = `${by}|${pedal}|${slots?.join('')}|${shifts?.join(',')}|${bar}|${active}|${names.join('|')}`;
     if (drawn && drawn.lookup === lookup && drawn.host === host) {
         if (drawn.key === key || drawn.menu?.isConnected) return;
     }
     const focused = els.indexOf(document.activeElement);
-    clearScoreMarks();
+    wipe();
     drawn = { key, lookup, host, menu: null };
 
     const bounds = new Map();
@@ -149,7 +162,7 @@ export function drawScoreMarks({ slots, shifts = null, base = 0, bar, active, na
         }
         const current = mark === now;
         const preset = slots ? (current && active !== mark.slot ? `${names[active]}, by hand` : names[mark.slot]) : '';
-        const shift = shifts && (mark.shift !== base || (mark.bar > 0 && shifts[mark.bar - 1] !== base)) ? shiftText(mark.shift) : '';
+        const shift = shifts && (mark.shift !== base || (mark.bar > 0 && shifts[mark.bar - 1] !== base)) ? (pedal ? pedalText : shiftText)(mark.shift) : '';
         const name = [preset, shift].filter(Boolean).join(' · ');
         const cls = `rig-mark${mark.quiet ? ' is-quiet' : ''}${current ? ' is-current' : ''}`;
         const el = slots ? button(cls, name, () => openMenu(mark, el, names, pick)) : Object.assign(document.createElement('span'), { className: cls, textContent: name });

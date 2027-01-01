@@ -62,6 +62,7 @@ import { isTvMode } from './tvMode.js';
 import { initFretboard } from './fretboard/fretboardController.js';
 import { initTuner } from './tuner/tuner.js';
 import { initRig } from './rig/rig.js';
+import { initPedalMarks } from './utils/pedalMarks.js';
 import { installAudioBridge } from './rig/audioBridge.js';
 import { initMetronome, metronome } from './metronome/metronome.js';
 import { getDefaultMetronome, setDefaultMetronome, getDefaultCountIn, setDefaultCountIn } from './metronome/practiceDefaults.js';
@@ -1155,6 +1156,7 @@ async function initAppInner() {
     initPdfBookmarksUI();
     initFretboard();
     initTuner();
+    initPedalMarks();
     initRig().catch((error) => console.error('[Rig]', error));
     initMetronome();
     initScreenAwake(() => isSynthPlaying() || isRealAudioPlaying() || isAutoScrolling() || metronome.playing);

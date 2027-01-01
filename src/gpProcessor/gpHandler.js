@@ -25,6 +25,7 @@ import { addRecentOpened } from '../libraryStore.js';
 import {
     applyScoreAdaptation,
     getTabAdaptPref,
+    pedalOf,
     setTabAdaptPref,
     getMyInstrument,
     setMyInstrument,
@@ -73,7 +74,7 @@ export const gpState = {
 
 /** The View controls and the scroll listener of a closed score let go of it, so it is not in memory while the next one loads. */
 function releaseScoreControls() {
-    for (const id of ['synthShowAllTracksBtn', 'tabTrackColorSwitch', 'adaptEnableSwitch', 'adaptTuningSelect', 'adaptCapoSelect', 'adaptSections']) {
+    for (const id of ['synthShowAllTracksBtn', 'tabTrackColorSwitch', 'adaptEnableSwitch', 'adaptTuningSelect', 'adaptCapoSelect', 'adaptPedalSelect', 'adaptSections']) {
         const control = document.getElementById(id);
         if (control) control.onclick = control.onchange = null;
     }
@@ -733,6 +734,21 @@ export function applyGpTrackSelection(visibleTrackIndices) {
     const pageModeRadio = document.getElementById('pageModeRadio');
     const isPageMode = pageModeRadio ? pageModeRadio.checked : true;
 
+    // A pitch pedal is pressed for the tracks on screen, so the frets follow which those are
+    const fit = getTabAdaptPref(gpState.currentFile);
+    if (pedalOf(fit)) {
+        const mode = getInstrumentMode();
+        const refolded = (summary) => Boolean(summary?.unplayable || summary?.dropped);
+        const before = refolded(api.score._adaptSummary);
+        fitScore(api.score, fit, mode, visibleTrackIndices);
+        const strings = getEffectiveGpStringCount(gpState.currentFile, mode);
+        if (strings && strings !== 'native') applyScoreStringCount(api.score, strings, mode);
+        syncGpAdaptUI(api.score);
+        // Pitches only change where notes were out of reach
+        if ((before || refolded(api.score._adaptSummary)) && typeof api.loadMidiForScore === 'function') api.loadMidiForScore();
+        document.dispatchEvent(new CustomEvent('guitar:overrides-changed'));
+    }
+
     applyTabTrackColors(api.score, tracksToRender.map(t => t.index));
 
     if (!isPageMode) {
@@ -1162,7 +1178,16 @@ export function refitToGuitar(pref) {
     const score = api?.score;
     if (!score) return;
     const instrumentMode = getInstrumentMode();
+    fitScore(score, pref, instrumentMode, api.tracks?.length ? api.tracks.map((t) => t.index) : null);
+    syncGpAdaptUI(score);
+    applyGpStringCount(getEffectiveGpStringCount(gpState.currentFile, instrumentMode), { remember: false });
+    // Transposing retunes the strings, so the synth needs its MIDI rebuilt to follow the new pitch
+    if (typeof api.loadMidiForScore === 'function') api.loadMidiForScore();
+    document.dispatchEvent(new CustomEvent('guitar:overrides-changed'));
+}
 
+/** Fits the score's notes, without drawing. Extra strings shown are taken off, for the caller to put back. */
+function fitScore(score, pref, instrumentMode, shown) {
     // String-count padding sits on top of the adapted layout, so undo it first and re-apply after
     applyScoreStringCount(score, 'native', instrumentMode);
     for (const track of score.tracks || []) {
@@ -1179,12 +1204,7 @@ export function refitToGuitar(pref) {
         }
     }
 
-    score._adaptSummary = applyScoreAdaptation(score, pref, instrumentMode);
-    syncGpAdaptUI(score);
-    applyGpStringCount(getEffectiveGpStringCount(gpState.currentFile, instrumentMode), { remember: false });
-    // Transposing retunes the strings, so the synth needs its MIDI rebuilt to follow the new pitch
-    if (typeof api.loadMidiForScore === 'function') api.loadMidiForScore();
-    document.dispatchEvent(new CustomEvent('guitar:overrides-changed'));
+    score._adaptSummary = applyScoreAdaptation(score, pref, instrumentMode, shown);
 }
 
 /** Drops the fit saved for this song (strings and tuning), so it opens on your usual guitar again. */
@@ -1202,9 +1222,9 @@ function describeAdaptation(summary, pref) {
     const fromName = formatTuningFromMidi(summary.from);
     const parts = [];
     const signed = (n) => `${n > 0 ? 'up' : 'down'} ${Math.abs(n)}`;
+    const bars = (summary.sections || []).map((s) => (s.from === s.to ? `${s.from + 1}` : `${s.from + 1}–${s.to + 1}`)).join(', ');
     if (pref.method === 'sound') {
-        if (summary.sections?.length) {
-            const bars = summary.sections.map((s) => (s.from === s.to ? `${s.from + 1}` : `${s.from + 1}–${s.to + 1}`)).join(', ');
+        if (bars) {
             parts.push(`Your sound is shifted ${signed(summary.sections[0].semitones)} in bars ${bars}`);
             if (summary.soundShift) parts.push(`${signed(summary.soundShift)} elsewhere`);
         } else parts.push(summary.soundShift ? `Your sound is shifted ${signed(summary.soundShift)}` : 'No shift needed');
@@ -1222,9 +1242,12 @@ function describeAdaptation(summary, pref) {
         return fromName ? `Transposed from ${fromName} to ${toName} · frets unchanged, pitch changes` : `Transposed to ${toName} · frets unchanged, pitch changes`;
     }
     parts.push(pref.method === 'capo' ? `Capo ${summary.capo}` : 'Frets shifted to ' + (tuning?.shortName || 'your tuning'));
+    if (summary.pedal) parts.push(`Press the pedal (${signed(summary.pedal)}) in bars ${bars}`);
+    const wanted = summary.pedalFor;
+    if (wanted && wanted.semitones < (summary.pedal || 0)) parts.push(`A pitch pedal set ${signed(wanted.semitones)} reaches ${wanted.all ? 'every' : 'the most'} low note${wanted.all ? '' : 's'}`);
     if (summary.remapped) parts.push(`${summary.remapped} note${summary.remapped === 1 ? '' : 's'} moved to another string`);
     if (summary.dropped) parts.push(`${summary.dropped} left out of chords`);
-    if (summary.unplayable) parts.push(`${summary.unplayable} out of range${tuning ? ' (try a lower tuning)' : ''}`);
+    if (summary.unplayable) parts.push(`${summary.unplayable} out of range${tuning && !wanted ? ' (try a lower tuning)' : ''}`);
     if (summary.harmonics) parts.push('harmonics keep their fret position');
     return parts.join(' · ');
 }
@@ -1263,6 +1286,12 @@ export function syncGpAdaptUI(score) {
         .join('');
     document.querySelectorAll('input[name="adaptMethodRadio"]').forEach(r => { r.checked = r.value === mine.method; });
     document.getElementById('adaptCapoRow').style.display = mine.method === 'capo' ? 'flex' : 'none';
+    // A pedal is for a tab that goes below the guitar
+    const pedalSelect = document.getElementById('adaptPedalSelect');
+    pedalSelect.innerHTML = ['None', ...Array.from({ length: 12 }, (_, i) => `Down ${i + 1}`)]
+        .map((name, n) => `<option value="${-n}" ${-n === (mine.pedal || 0) ? 'selected' : ''}>${name}</option>`)
+        .join('');
+    document.getElementById('adaptPedalRow').hidden = !(enabled && mine.method === 'shift' && score._adaptSummary?.pedalFor);
     summaryEl.textContent = enabled ? describeAdaptation(score._adaptSummary, mine) : '';
     // Only a tab with strings the guitar lacks has anything to shift by section
     const where = document.getElementById('adaptSectionsRow');
@@ -1278,12 +1307,14 @@ export function syncGpAdaptUI(score) {
             tuningName: select.value,
             method: document.querySelector('input[name="adaptMethodRadio"]:checked')?.value || 'shift',
             capo: capoVal === 'auto' ? 'auto' : parseInt(capoVal, 10),
+            ...(Number(pedalSelect.value) && { pedal: Number(pedalSelect.value) }),
             ...(sectionsBox.checked && { sections: true })
         };
     };
     toggle.onchange = () => applyGpTabAdaptation(toggle.checked ? read() : null);
     select.onchange = () => applyGpTabAdaptation(read());
     capoSelect.onchange = () => applyGpTabAdaptation(read());
+    pedalSelect.onchange = () => applyGpTabAdaptation(read());
     sectionsBox.onchange = () => applyGpTabAdaptation(read());
     document.querySelectorAll('input[name="adaptMethodRadio"]').forEach(r => {
         r.onchange = () => { if (r.checked) applyGpTabAdaptation(read()); };

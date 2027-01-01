@@ -333,7 +333,7 @@ function loadGuitarProScore(file, container, { debug = false, originalFile = nul
 
                 const adaptPref = getTabAdaptPref(targetFile || file);
                 if (adaptPref) {
-                    const summary = applyScoreAdaptation(newScore, adaptPref);
+                    const summary = applyScoreAdaptation(newScore, adaptPref, getInstrumentMode(), activeTrackIndices);
                     newScore._adaptSummary = summary;
                 }
 
