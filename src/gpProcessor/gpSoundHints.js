@@ -51,7 +51,8 @@ export function parseGpifSounds(xml) {
     return tracks;
 }
 
-async function toBytes(source) {
+/** The bytes of a score given as a File, a buffer or a data URL; null for anything else. */
+export async function toBytes(source) {
     if (!source) return null;
     if (source instanceof Uint8Array) return source;
     if (source instanceof ArrayBuffer) return new Uint8Array(source);

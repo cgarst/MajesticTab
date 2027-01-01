@@ -1,5 +1,6 @@
 // urlImport/attachSync.js
 // The played bars of a score read straight from its file, without opening it.
+import { readScore } from '../utils/sharedScore.js';
 
 /**
  * Extract played bars directly from a file buffer in memory without mounting to DOM.
@@ -22,7 +23,7 @@ export async function extractPlayedBarsFromFile(file) {
             return [];
         }
         const settings = new at.Settings();
-        const score = at.importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
+        const score = readScore(at, bytes);
         if (!score) return [];
         const midiFile = new at.midi.MidiFile();
         const handler = new at.midi.AlphaSynthMidiFileHandler(midiFile);

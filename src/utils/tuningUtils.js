@@ -1,5 +1,6 @@
 // tuningUtils.js
 // Helpers for parsing, formatting, and detecting guitar tunings & string counts from score data and binary files.
+import { readScore } from './sharedScore.js';
 import { getTabStorageId } from './sessionOverrides.js';
 
 export const KNOWN_TUNINGS = [
@@ -1047,7 +1048,7 @@ export async function detectFileMetadata(fileOrData, fileName = '') {
         // Try AlphaTab importer
         const at = typeof alphaTab !== 'undefined' ? alphaTab : (typeof window !== 'undefined' ? window.alphaTab : null);
         if (at && at.importer && typeof at.importer.ScoreLoader?.loadScoreFromBytes === 'function') {
-            const score = at.importer.ScoreLoader.loadScoreFromBytes(uint8);
+            const score = readScore(at, uint8);
             const scoreMeta = extractScoreMetadata(score);
             if (scoreMeta.tunings.length > 0 || scoreMeta.stringCount) {
                 return scoreMeta;

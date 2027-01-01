@@ -10,7 +10,8 @@ import { applyBarNumbers, barNumberColorValue } from '../utils/barNumbers.js';
 import { applySoundFontsToApi } from '../soundFontStore.js';
 import { applyProgramMapping } from '../soundFontProgramMap.js';
 import { beginSynthContextCapture } from '../utils/iosAudioUnlock.js';
-import { readGpSoundHints, applyGpSoundHints } from './gpSoundHints.js';
+import { readGpSoundHints, applyGpSoundHints, toBytes } from './gpSoundHints.js';
+import { takeScore } from '../utils/sharedScore.js';
 import {
     getInstrumentMode,
     getGuitarTracks,
@@ -232,34 +233,27 @@ function loadGuitarProScore(file, container, { debug = false, originalFile = nul
     const targetFile = originalFile || (file instanceof File ? file : null) || (window.gpState?.currentFile) || null;
     // A different song starts with no temporary overrides (notation, strings, guitar fit)
     if (targetFile) beginSong(targetFile);
-    const soundHintsPromise = readGpSoundHints(originalFile || file);
     return new Promise((resolve, reject) => {
         if (!container) {
             reject(new Error("Container element is required"));
             return;
         }
 
-        // Create AlphaTab API
-        const tempApi = new alphaTab.AlphaTabApi(container, {
-            core: { file, enableLazyLoading: false },
-            display: { staveProfile: getGpStaveProfile() }
-        });
-
-        // Handle file loading errors
-        tempApi.error.on((error) => {
-            console.error('[AlphaTab API Error]', error);
-
-            if (error?.message?.includes("No compatible importer found for file")) {
-                showToast("Unable to load this Guitar Pro file. Ensure the tab is not locked.", "error");
-            } else {
-                showToast("AlphaTab error: " + (error.message), "error");
+        const open = async () => {
+            const soundHints = await readGpSoundHints(originalFile || file);
+            let score;
+            try {
+                score = takeScore(alphaTab, await toBytes(originalFile || file));
+            } catch (error) {
+                console.error('[AlphaTab API Error]', error);
+                if (error?.message?.includes("No compatible importer found for file")) {
+                    showToast("Unable to load this Guitar Pro file. Ensure the tab is not locked.", "error");
+                } else {
+                    showToast("AlphaTab error: " + (error.message), "error");
+                }
+                throw error;
             }
 
-            tempApi.destroy();
-            reject(error)
-        });
-
-        tempApi.scoreLoaded.on(async (score) => {
             if (debug) console.log("Tracks:", score.tracks);
 
             if (Array.isArray(score.tracks)) {
@@ -297,12 +291,7 @@ function loadGuitarProScore(file, container, { debug = false, originalFile = nul
                 console.log("[GP] Embedded audio sync track detected in Guitar Pro file");
             }
 
-            const soundHints = await soundHintsPromise;
-
-            // Step 3: dispose of temporary API
-            tempApi.destroy();
-
-            // Step 4: re-create API with filtered tracks and SoundFont synth / backing track player
+            // Step 3: create the API with SoundFont synth / backing track player
             // Synth always means the synthesizer. A file's embedded audio is not one of the Original sources and
             // the switch that chose it is gone, so using the backing track here left it playing under Synth.
             const initialPlayerMode = alphaTab.PlayerMode.EnabledSynthesizer;
@@ -314,7 +303,7 @@ function loadGuitarProScore(file, container, { debug = false, originalFile = nul
             // The AudioContext AlphaTab opens for the synth is tagged, so a closed or interrupted one is noticed on its own
             beginSynthContextCapture();
             const api = new alphaTab.AlphaTabApi(container, {
-                core: { file, tracks: activeTrackIndices, enableLazyLoading: false },
+                core: { enableLazyLoading: false },
                 player: {
                     enablePlayer: true,
                     playerMode: initialPlayerMode,
@@ -414,6 +403,13 @@ function loadGuitarProScore(file, container, { debug = false, originalFile = nul
 
                 resolve(api);
             });
-        });
+
+            // After every listener above: the score is given to them at once. alphaTab cannot size a score in a container
+            // that is not shown, so there it waits, as it does for a file of its own.
+            const render = () => api.renderScore(score, activeTrackIndices);
+            if (api.uiFacade.rootContainer.isVisible) render();
+            else api.uiFacade.rootContainerBecameVisible.on(render);
+        };
+        open().catch(reject);
     });
 }
