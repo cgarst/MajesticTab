@@ -13,6 +13,9 @@ import {
     extractScoreMetadata,
     applyScoreStringCount,
     shownStringCounts,
+    tuningChoices,
+    getDefaultTuning,
+    tuningId,
     getInstrumentMode,
     formatTuningFromMidi,
     getTuningInfo
@@ -26,10 +29,10 @@ import {
     resolveChoice,
     getMyInstrument,
     setMyInstrument,
-    getAdaptTuningOptions,
     findAdaptTuning,
     usesCapo
 } from '../utils/tabAdapter.js';
+import { addOtherTuningField, OTHER_TUNING } from '../utils/otherTuning.js';
 import { buildTrackMix, bindTrackMix } from './mixerPanel.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { applyTabTrackColors, isTabTrackColorsEnabled, setTabTrackColorsForSong, TAB_COLORS_EVENT, TRACK_PALETTE, getTrackColorIndexFor } from '../utils/trackColors.js';
@@ -73,6 +76,7 @@ function releaseScoreControls() {
         if (control) control.onclick = control.onchange = null;
     }
     document.querySelectorAll('input[name="adaptMethodRadio"]').forEach((r) => { r.onchange = null; });
+    applyOtherTuning = null;
     const output = document.getElementById('output');
     if (output) disableContinuousScrollTracking(output);
 }
@@ -1126,6 +1130,9 @@ function describeAdaptation(summary, pref) {
     return parts.join(' · ');
 }
 
+let otherTuning = null; // the field under Your tuning
+let applyOtherTuning = null;
+
 /**
  * Builds the "Adapt to My Tuning" section of the Notation panel for the open tab
  */
@@ -1152,9 +1159,12 @@ export function syncGpAdaptUI(score) {
     const more = shownStringCounts(instrumentMode).map((n) => resolveChoice(score, { pref: null, count: n }, instrumentMode)).filter((c) => c.count !== 'native');
     select.innerHTML = '<option value="native">As written</option>'
         + more.map((c) => `<option value="${c.count}" ${!enabled && c.count === count ? 'selected' : ''}>As written, ${c.count} strings${c.notes ? ` (${c.notes})` : ''}</option>`).join('')
-        + getAdaptTuningOptions(instrumentMode)
-        .map(t => `<option value="${t.shortName}" ${enabled && t.shortName === mine.tuningName ? 'selected' : ''}>${t.name}</option>`)
-        .join('');
+        + tuningChoices(instrumentMode, enabled && mine.tuningName, getDefaultTuning(instrumentMode))
+        .map(t => `<option value="${tuningId(t)}" ${enabled && tuningId(t) === mine.tuningName ? 'selected' : ''}>${t.name}</option>`)
+        .join('')
+        + `<option value="${OTHER_TUNING}">Other tuning</option>`;
+    otherTuning ||= addOtherTuningField(select, { getMode: getInstrumentMode, onSet: (id) => applyOtherTuning?.(id) });
+    otherTuning.close();
     capoSelect.innerHTML = ['auto', ...Array.from({ length: 9 }, (_, i) => String(i + 1))]
         .map(v => `<option value="${v}" ${String(mine.capo ?? 'auto') === v ? 'selected' : ''}>${v === 'auto' ? 'Auto' : 'Fret ' + v}</option>`)
         .join('');
@@ -1175,12 +1185,12 @@ export function syncGpAdaptUI(score) {
     sectionsBox.checked = Boolean(mine.sections);
     section.style.display = '';
 
-    const read = () => {
-        if (select.value === 'native' || shownStringCounts(instrumentMode).includes(select.value)) return { pref: null, count: select.value };
+    const read = (tuningName = select.value) => {
+        if (tuningName === 'native' || shownStringCounts(instrumentMode).includes(tuningName)) return { pref: null, count: tuningName };
         const capoVal = capoSelect.value;
         return { count: 'native', pref: {
             enabled: true,
-            tuningName: select.value,
+            tuningName,
             method: document.querySelector('input[name="adaptMethodRadio"]:checked')?.value || 'shift',
             capo: capoVal === 'auto' ? 'auto' : parseInt(capoVal, 10),
             ...(capoBox.checked && { useCapo: true }),
@@ -1188,7 +1198,11 @@ export function syncGpAdaptUI(score) {
             ...(sectionsBox.checked && { sections: true })
         } };
     };
-    select.onchange = () => applyGuitarChoice(read());
+    applyOtherTuning = (id) => applyGuitarChoice(read(id));
+    select.onchange = () => {
+        if (select.value === OTHER_TUNING) { otherTuning.open(); return; }
+        applyGuitarChoice(read());
+    };
     capoSelect.onchange = () => applyGuitarChoice(read());
     // A capo or a pedal, not both
     capoBox.onchange = () => { if (capoBox.checked) pedalBox.checked = false; applyGuitarChoice(read()); };

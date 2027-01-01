@@ -21,6 +21,8 @@ export const KNOWN_TUNINGS = [
     { name: 'Open E (E B E G# B E)', shortName: 'Open E', midi: [64, 59, 56, 52, 47, 40], strings: ['E4', 'B3', 'G#3', 'E3', 'B2', 'E2'] },
     { name: 'Open A (E A E A C# E)', shortName: 'Open A', midi: [64, 61, 57, 52, 45, 40], strings: ['E4', 'C#4', 'A3', 'E3', 'A2', 'E2'] },
     { name: 'DADGAD (D A D G A D)', shortName: 'DADGAD', midi: [62, 57, 55, 50, 45, 38], strings: ['D4', 'A3', 'G3', 'D3', 'A2', 'D2'] },
+    { name: 'DADFAD (D A D F A D)', shortName: 'DADFAD', midi: [62, 57, 53, 50, 45, 38], strings: ['D4', 'A3', 'F3', 'D3', 'A2', 'D2'] },
+    { name: 'DADFAE (D A D F A E)', shortName: 'DADFAE', midi: [64, 57, 53, 50, 45, 38], strings: ['E4', 'A3', 'F3', 'D3', 'A2', 'D2'] },
     // 7-String
     { name: '7-String Standard (B E A D G B E)', shortName: '7-String Standard', midi: [64, 59, 55, 50, 45, 40, 35], strings: ['E4', 'B3', 'G3', 'D3', 'A2', 'E2', 'B1'] },
     { name: '7-String Drop A (A E A D G B E)', shortName: '7-String Drop A', midi: [64, 59, 55, 50, 45, 40, 33], strings: ['E4', 'B3', 'G3', 'D3', 'A2', 'E2', 'A1'] },
@@ -980,6 +982,8 @@ export function inferTuningFromTextOrName(text) {
     if (lower.includes('c standard')) return 'C Standard';
     if (lower.includes('b standard')) return 'B Standard';
     if (lower.includes('dadgad')) return 'DADGAD';
+    if (lower.includes('dadfad')) return 'DADFAD';
+    if (lower.includes('dadfae')) return 'DADFAE';
     if (lower.includes('open d')) return 'Open D';
     if (lower.includes('open g')) return 'Open G';
     if (lower.includes('open e')) return 'Open E';
@@ -1184,12 +1188,97 @@ export function tuningsForMode(instrumentMode = getInstrumentMode()) {
     return KNOWN_TUNINGS.filter((t) => /\bbass\b/i.test(t.name) === (instrumentMode === 'bass'));
 }
 
+/** Notes typed by hand ("D A D F# B E", "DADGBE") to the stored string, or null when they are not a tuning. */
+export function parseCustomTuning(text) {
+    let cleaned = String(text || '').trim().replace(/♯/g, '#').replace(/♭/g, 'b');
+    if (!cleaned) return null;
+    // Run together ("dadgbe") every letter is a string, so a flat needs a separator or the flat sign: "D A Eb"
+    const run = !/[\s,-]/.test(cleaned);
+    if (run) cleaned = cleaned.toUpperCase();
+    const tokens = cleaned.match(run ? /[A-G]#?/g : /[A-Ga-g](?:#|b)?/g);
+    // Every character must belong to a note: "D A D X B E" is not a tuning
+    if (!tokens || tokens.join('').length !== cleaned.replace(/[\s,-]+/g, '').length) return null;
+    if (tokens.length < 4 || tokens.length > 10) return null;
+    return tokens.map((t) => t[0].toUpperCase() + t.slice(1)).join(' ');
+}
+
+// A tuning typed by hand is kept by its pitches, highest string first: "midi:64,57,53,50,45,38". The id is all there is to it
+const TYPED_TUNING = /^midi:(\d{1,3}(?:,\d{1,3}){3,7})$/;
+const otherTuningKey = (instrumentMode) => `majestictab_other_tuning_${instrumentMode === 'bass' ? 'bass' : 'guitar'}`;
+
+/** What a tuning is saved as: its short name in KNOWN_TUNINGS, or the pitches of a typed one. */
+export const tuningId = (tuning) => tuning.id || tuning.shortName;
+
+/** The tuning saved under an id (see tuningId), or null. */
+export function findTuning(id) {
+    const known = KNOWN_TUNINGS.find((t) => t.shortName === id);
+    if (known) return known;
+    const midi = TYPED_TUNING.exec(id || '')?.[1].split(',').map(Number);
+    if (!midi || midi.some((m) => m > 127)) return null;
+    const notes = tuningNotes(midi);
+    return { id, name: notes, shortName: notes, midi };
+}
+
+/** The tunings to list: the known ones, then the typed ones among `ids` and the last one typed. */
+export function tuningChoices(instrumentMode, ...ids) {
+    let last = null;
+    try { last = localStorage.getItem(otherTuningKey(instrumentMode)); } catch { /* storage can be blocked */ }
+    const typed = [...new Set([...ids, last])].map(findTuning).filter((t) => t?.id);
+    return [...tuningsForMode(instrumentMode), ...typed];
+}
+
+/** Keeps the last tuning typed on this device, so the next song can pick it from the list. */
+export function rememberOtherTuning(id, instrumentMode = getInstrumentMode()) {
+    if (!findTuning(id)?.id) return;
+    try { localStorage.setItem(otherTuningKey(instrumentMode), id); } catch { /* storage can be blocked */ }
+}
+
+// Standard tuning by string count, lowest string first: where the strings of a typed tuning are expected
+const USUAL_STRINGS = {
+    guitar: { 6: [40, 45, 50, 55, 59, 64], 7: [35, 40, 45, 50, 55, 59, 64], 8: [30, 35, 40, 45, 50, 55, 59, 64] },
+    bass: { 4: [28, 33, 38, 43], 5: [23, 28, 33, 38, 43], 6: [23, 28, 33, 38, 43, 48] }
+};
+const TUNED_UP_COST = 5.5; // strings are rarely tuned up by more than a tone, and often tuned far down
+
+/** Pitches for note names, each string no lower than the one before and as near to standard tuning as that allows. */
+function placeStrings(pitchClasses, usual) {
+    let paths = [{ cost: 0, midi: [] }];
+    pitchClasses.forEach((pc, i) => {
+        const next = [];
+        for (let m = pc; m <= usual[i] + 12; m += 12) {
+            if (m < usual[i] - 18) continue;
+            const from = paths.filter((p) => !i || p.midi[i - 1] <= m).sort((a, b) => a.cost - b.cost)[0];
+            const off = m - usual[i];
+            if (from) next.push({ cost: from.cost + (off > 0 ? off * TUNED_UP_COST : -off), midi: [...from.midi, m] });
+        }
+        paths = next;
+    });
+    return paths.sort((a, b) => a.cost - b.cost)[0]?.midi || null;
+}
+
+/**
+ * The id of a tuning typed as notes, lowest string first ("C G C G C E"), or null. Octaves are worked out from standard
+ * tuning unless every note has one ("C2 G2 C3 G3 C4 E4"). Notes that make a known tuning are that tuning.
+ */
+export function parseTypedTuning(text, instrumentMode = getInstrumentMode()) {
+    const octaves = (String(text || '').match(/\d/g) || []).map(Number);
+    const names = parseCustomTuning(String(text || '').replace(/\d/g, ' '))?.split(' ');
+    const usual = USUAL_STRINGS[instrumentMode === 'bass' ? 'bass' : 'guitar'][names?.length];
+    if (!usual || (octaves.length && octaves.length !== names.length)) return null;
+    const semitones = names.map((n) => ({ C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 })[n[0]] + (n[1] === '#' ? 1 : n[1] === 'b' ? -1 : 0));
+    const midi = octaves.length ? semitones.map((s, i) => s + 12 * (octaves[i] + 1)) : placeStrings(semitones.map((s) => (s + 12) % 12), usual);
+    if (!midi || midi.some((m) => m < 12 || m > 88)) return null;
+    midi.reverse();
+    const known = tuningsForMode(instrumentMode).find((t) => t.midi.join() === midi.join());
+    return known ? known.shortName : `midi:${midi.join()}`;
+}
+
 const cleanDefaultTuning = (value, instrumentMode) => (shownStringCounts(instrumentMode).includes(value)
-    || tuningsForMode(instrumentMode).some((t) => t.shortName === value) ? value : 'native');
+    || tuningsForMode(instrumentMode).some((t) => t.shortName === value) || findTuning(value)?.id ? value : 'native');
 
 /**
  * Settings, Default tuning: 'native' (as written), a string count (as written, with low strings added up to it) or the
- * short name of the tuning every song is fitted to. The key is from when it held only counts.
+ * id (tuningId) of the tuning every song is fitted to. The key is from when it held only counts.
  */
 export function getDefaultTuning(instrumentMode = getInstrumentMode()) {
     try {

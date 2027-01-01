@@ -2,7 +2,7 @@
 // Vanilla JavaScript port of PitchCraft by Niki Indjov (MIT License)
 // Integrated into MajesticTab with dynamic track tuning detection from loaded Guitar Pro tabs.
 
-import { formatTuningFromMidi, getTuningInfo, getInstrumentMode, getDefaultTuning, KNOWN_TUNINGS } from '../utils/tuningUtils.js';
+import { formatTuningFromMidi, getTuningInfo, getInstrumentMode, getDefaultTuning, findTuning } from '../utils/tuningUtils.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { updateUrl, clearUrl } from '../utils/urlRouter.js';
 import { setAudioSessionCapture, configureAudioSession } from '../utils/iosAudioUnlock.js';
@@ -364,7 +364,7 @@ class PitchCraftTunerController {
         this.mode = getInstrumentMode();
         // The count chosen here, else the one in Settings ('native' means the usual six, or four on bass)
         const usual = getDefaultTuning(this.mode);
-        const wanted = this.chosenStringCount ?? KNOWN_TUNINGS.find((t) => t.shortName === usual)?.midi.length ?? parseInt(usual, 10);
+        const wanted = this.chosenStringCount ?? findTuning(usual)?.midi.length ?? parseInt(usual, 10);
         this.stringCount = STRING_COUNTS_BY_MODE[this.mode].includes(wanted) ? wanted : DEFAULT_STRING_COUNT[this.mode];
 
         // Build track instruments for all tracks in opened score

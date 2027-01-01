@@ -3,7 +3,7 @@
 // (optionally with a capo) while every note keeps its sounding pitch.
 // A choice made in the Guitar panel is saved with the song; a song without one follows Settings, Default tuning.
 import {
-    KNOWN_TUNINGS, getActiveInstrumentTracks, isTrackPercussion, getInstrumentMode, tuningsForMode, tuningNotes, writtenTunings,
+    findTuning, getActiveInstrumentTracks, isTrackPercussion, getInstrumentMode, tuningsForMode, tuningNotes, writtenTunings,
     computeExtraLowStringTunings, getDefaultTuning, getDefaultGpStringCount,
     getTabStringCountPreference, setTabStringCountPreference, clearTabStringCountPreference
 } from './tuningUtils.js';
@@ -17,9 +17,7 @@ const MY_INSTRUMENT_KEY = 'majestictab_my_instrument';
 
 export const getAdaptTuningOptions = tuningsForMode;
 
-export function findAdaptTuning(shortName) {
-    return KNOWN_TUNINGS.find(t => t.shortName === shortName) || null;
-}
+export const findAdaptTuning = findTuning;
 
 /** A fit as it is used now. Capo was a method of its own before it became an option of "Shift Frets". */
 function readFit(pref) {
@@ -50,8 +48,8 @@ const plainFit = (tuningName) => ({ enabled: true, tuningName, method: 'shift', 
 
 /** The tuning every new song is fitted to (Settings, Default tuning), or null when songs open as written. */
 export function getUsualGuitar(instrumentMode = getInstrumentMode()) {
-    const tuning = findAdaptTuning(getDefaultTuning(instrumentMode));
-    return tuning ? plainFit(tuning.shortName) : null;
+    const id = getDefaultTuning(instrumentMode);
+    return findAdaptTuning(id) ? plainFit(id) : null;
 }
 
 function songKey(file) {

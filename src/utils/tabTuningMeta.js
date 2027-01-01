@@ -98,6 +98,8 @@ export function tuningFromHeaderText(text, maxLines = 30) {
     if (/\blute tuning\b/i.test(head)) return LUTE_TUNING;
     if (/\bdrop(?:ped)?\s*d\b/i.test(head) || /\bdadgbe\b/i.test(head)) return 'Drop D';
     if (/\bdadgad\b/i.test(head)) return 'DADGAD';
+    if (/\bdadfad\b/i.test(head)) return 'DADFAD';
+    if (/\bdadfae\b/i.test(head)) return 'DADFAE';
 
     // Check first-system vertical string labels if present within the inspected text
     const fromSys = tuningFromFirstSystem(head, maxLines);

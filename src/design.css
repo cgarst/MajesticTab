@@ -3114,6 +3114,7 @@ body:not(.library-view-active) .top-bar-song-btn .breadcrumb-song-title { max-wi
 .tuning-detail[hidden] { display: none; }
 .tuning-change, .tuning-custom { display: flex; flex-direction: column; gap: 6px; padding: 0 12px; }
 .tuning-custom[hidden] { display: none; }
+.tuning-other { padding: 8px 0 0; }
 .tuning-detail .form-select, .tuning-detail .form-control { background-color: var(--s3) !important; color: var(--ink) !important; border: 0 !important; border-radius: var(--r-control); min-height: 44px; }
 .tuning-custom-error { color: var(--ink2); font-size: 12px; }
 .tuning-custom-error[hidden] { display: none; }

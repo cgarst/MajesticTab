@@ -7,7 +7,8 @@
 
 import { getDefaultGpNotationMode, setGpNotationMode, getDefaultGpDisplayScalePercentSetting, getDefaultGpDisplayScalePercent, getDefaultGpDensity } from '../gpProcessor/gpProcessor.js';
 import { getDefaultMinSectionBars, setDefaultMinSectionBars, getDefaultPageAdvance, setDefaultPageAdvance } from './viewPrefs.js';
-import { getDefaultTuning, setDefaultTuning, shownStringCounts, tuningsForMode } from './tuningUtils.js';
+import { addOtherTuningField, OTHER_TUNING } from './otherTuning.js';
+import { getDefaultTuning, setDefaultTuning, shownStringCounts, tuningChoices, tuningId } from './tuningUtils.js';
 import { getDefaultLandscapeLayoutSetting } from './viewModeUtils.js';
 import { getDefaultSheetMode, setSheetMode } from '../themeEngine.js';
 import { setDefaultShowScoreCursor } from './scoreCursor.js';
@@ -189,17 +190,27 @@ function makeDefault(label, options, current, onPick) {
 const makeNotationDefault = () => makeDefault('Notation', [['Tab only', 'tab'], ['Tab and standard', 'scoreTab']], getDefaultGpNotationMode, setGpNotationMode);
 
 function makeTuningDefault(mode) {
-    const select = el('select', 'form-select form-select-sm settings-tuning');
+    const select = el('select', 'form-select form-select-sm');
     select.setAttribute('aria-label', mode === 'bass' ? 'Default bass tuning' : 'Default guitar tuning');
+    const wrap = el('div', 'settings-tuning');
+    wrap.append(select);
+    const save = (value) => { setDefaultTuning(value, mode); refresh(); };
+    const other = addOtherTuningField(select, { getMode: () => mode, onSet: save });
     const add = (value, label) => select.add(new Option(label, value));
-    add('native', 'As written');
-    shownStringCounts(mode).forEach((n) => add(n, `As written, ${n} strings`));
-    tuningsForMode(mode).forEach((t) => add(t.shortName, t.name));
-    const refresh = () => { select.value = getDefaultTuning(mode); };
-    select.addEventListener('change', () => setDefaultTuning(select.value, mode));
+    const refresh = () => {
+        const current = getDefaultTuning(mode);
+        select.replaceChildren();
+        add('native', 'As written');
+        shownStringCounts(mode).forEach((n) => add(n, `As written, ${n} strings`));
+        tuningChoices(mode, current).forEach((t) => add(tuningId(t), t.name));
+        add(OTHER_TUNING, 'Other tuning');
+        select.value = current;
+        other.close();
+    };
+    select.addEventListener('change', () => (select.value === OTHER_TUNING ? other.open() : save(select.value)));
     refresh();
     refreshers.push(refresh);
-    return select;
+    return wrap;
 }
 
 // ---- Size, spacing and pages ----

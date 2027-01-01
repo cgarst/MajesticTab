@@ -9,7 +9,7 @@
 // real tuning.
 // A library song keeps the tuning in its song.json and the hidden ones on this device. Any other file keeps both while it is open.
 
-import { getTuningInfo, getInstrumentMode, extractScoreMetadata, tuningKeyOf, detectFileMetadata, setCurrentHiddenTunings } from './tuningUtils.js';
+import { getTuningInfo, getInstrumentMode, extractScoreMetadata, tuningKeyOf, detectFileMetadata, setCurrentHiddenTunings, parseCustomTuning } from './tuningUtils.js';
 import { getAdaptTuningOptions } from './tabAdapter.js';
 import { setHiddenTuning } from './hiddenTunings.js';
 import { showToast } from './toast.js';
@@ -19,20 +19,6 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 
 const GP_EXT = ['gp', 'gp3', 'gp4', 'gp5', 'gpx'];
 const isGpFile = (file) => GP_EXT.includes(String(file?.name || '').split('.').pop().toLowerCase());
-
-/** Notes typed by hand ("D A D F# B E", "DADGBE") to the stored string, or null when they are not a tuning. */
-export function parseCustomTuning(text) {
-    let cleaned = String(text || '').trim().replace(/♯/g, '#').replace(/♭/g, 'b');
-    if (!cleaned) return null;
-    // Run together ("dadgbe") every letter is a string, so a flat needs a separator or the flat sign: "D A Eb"
-    const run = !/[\s,-]/.test(cleaned);
-    if (run) cleaned = cleaned.toUpperCase();
-    const tokens = cleaned.match(run ? /[A-G]#?/g : /[A-Ga-g](?:#|b)?/g);
-    // Every character must belong to a note: "D A D X B E" is not a tuning
-    if (!tokens || tokens.join('').length !== cleaned.replace(/[\s,-]+/g, '').length) return null;
-    if (tokens.length < 4 || tokens.length > 10) return null;
-    return tokens.map((t) => t[0].toUpperCase() + t.slice(1)).join(' ');
-}
 
 /** What the open tab holds, for the row: the tunings found, which this song hides, and whether it can be changed. */
 async function readState() {
@@ -211,4 +197,4 @@ export function initSongTuningMenu() {
     render();
 }
 
-export { isGpFile };
+export { isGpFile, parseCustomTuning };
