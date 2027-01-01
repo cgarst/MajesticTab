@@ -158,6 +158,25 @@ export function checkEntryName(name) {
 }
 
 /**
+ * A pack's manifest and the names in it, `{ manifest, entries, file(path, maxSize) }`, without its scores. `openMpak` reads and
+ * checks every score, which for a pack of large PDFs is hundreds of megabytes: use this where the scores are not what is wanted.
+ */
+export async function openPackIndex(source) {
+    const entries = new Map((await readDirectory(source)).map((e) => [e.name, e]));
+    const file = async (path, maxSize) => {
+        const entry = entries.get(path);
+        if (!entry) throw new MpakError(`missing entry ${path}`);
+        return readEntry(source, entry, { maxSize });
+    };
+    const bytes = await file('manifest.json', shared.ask({ op: 'constants' }).ok.limits.maxManifest);
+    const manifest = JSON.parse(decoder.decode(bytes));
+    if (manifest?.version > 1) throw new MpakError(`unsupported version ${manifest.version}`);
+    const errors = shared.ask({ op: 'validateManifest' }, [bytes]).ok;
+    if (errors.length) throw new MpakError(`invalid manifest:\n  ${errors.join('\n  ')}`);
+    return { manifest, entries: [...entries.keys()], file };
+}
+
+/**
  * The central directory of the archive in `source`: [{name, method, crc, csize, usize, offset, dataStart}]. Reads the end of the archive,
  * the directory, and 30 bytes at each entry's local header. `limits` overrides the pack limits (maxEntries, maxRatio, maxDirectory, ...).
  */

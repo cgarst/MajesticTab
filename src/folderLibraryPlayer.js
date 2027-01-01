@@ -14,7 +14,7 @@ import { isSyncStub } from './storage/packSyncs.js';
 import { SLOTS, partOfRole } from './audioSync/slots.js';
 import { pathLibrary, getFolderLibrary, isLibraryPath } from './folderLibraryPath.js';
 import { syncFor } from './storage/songView.js';
-import { isBarTimes } from './mpak/pack.js';
+import { isBarTimes, readDirectory, readEntry, entryRange } from './mpak/pack.js';
 import { resolveCachedBarTimeSync } from './storage/barTimeSyncs.js';
 import { showToast } from './utils/toast.js';
 import { getInstrumentMode } from './utils/tuningUtils.js';
@@ -28,8 +28,8 @@ const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
 const lower = (s) => String(s).toLowerCase();
 
 const registry = new Map();   // lower-cased song key -> context { key, path, tabId, lib, overlay, created, selected, session }
-const packOpenCache = new Map(); // pack path -> { at, promise } (avoids re-parsing EOCD/CD for each stem in a pack)
 const PACK_CACHE_MS = 30000;
+const packDirCache = new Map(); // pack path and size -> { at, promise } of its entries, read once for all the stems
 
 // ---- keys -------------------------------------------------------------------------------------------------------------------
 
@@ -63,7 +63,7 @@ export function pathCtxOf(key) {
     return { ctx, scoreSha: m ? m[1].toLowerCase() : ctx.tabId, scoreKey: key.startsWith('score:') || key.startsWith('text:') };
 }
 
-export const forgetPathContexts = () => { registry.clear(); packOpenCache.clear(); };
+export const forgetPathContexts = () => { registry.clear(); packDirCache.clear(); };
 
 // ---- recordings as media ----------------------------------------------------------------------------------------------------
 
@@ -362,7 +362,7 @@ export const ctxOfPath = (path) => [...registry.values()].find((c) => c.path ===
 /**
  * The bytes of a library recording's audio file: a file in the song folder, or a file inside one of the song's packs read in place
  * (the archive is opened through range reads and only that entry is taken; it is never unpacked or copied).
- * @param deps.openPack  async (source) -> opened pack with `file(path)`; default the app's own reader
+ * @param deps.openPack  async (source) -> opened pack with `file(path)`, for tests; by default only the entry is read
  */
 export async function pathAudioFile(id, opts = {}) {
     const path = parsePathAudioId(id)?.path;
@@ -385,32 +385,61 @@ function locatePathAudio(id) {
     return { ctx, rec, src, meta };
 }
 
-/** The entry of one of the song's packs that holds the recording, or null. */
-async function packedAudio({ ctx, rec, src }, openPack) {
-    let bytes = null;
-    if (!bytes) {
-        for (const o of rec.origins.filter((x) => x.kind === 'pack')) {
-            try {
-                const packPath = `${ctx.path}/${o.pack}`;
-                let packPromise = !openPack ? packOpenCache.get(packPath) : null;
-                if (packPromise && Date.now() - packPromise.at < PACK_CACHE_MS) {
-                    packPromise = packPromise.promise;
-                } else {
-                    const source = await ctx.lib.fileSource?.(packPath);
-                    if (!source) continue;
-                    const open = openPack || (await import('./mpak/pack.js')).openMpak;
-                    packPromise = open(source);
-                    if (!openPack) packOpenCache.set(packPath, { at: Date.now(), promise: packPromise });
-                }
-                bytes = await (await packPromise).file(src.path);
-                if (bytes) break;
-            } catch {
-                packOpenCache.delete(`${ctx.path}/${o.pack}`);
-                bytes = null;
-            }
-        }
+/** One of the song's packs: its range-read `source` and its entries, from the directory alone. Null for a missing file. */
+async function packDirectory(ctx, packPath) {
+    const source = await ctx.lib.fileSource?.(packPath);
+    if (!source) return null;
+    const key = `${packPath}\n${source.size}`;
+    let held = packDirCache.get(key);
+    if (!held || Date.now() - held.at >= PACK_CACHE_MS) {
+        held = { at: Date.now(), promise: readDirectory(source) };
+        held.promise.catch(() => packDirCache.delete(key));
+        packDirCache.set(key, held);
     }
-    return bytes;
+    return { source, entries: await held.promise };
+}
+
+/** The first of the song's packs that holds the recording, as `{ source, entry }`, or null. */
+async function packedEntry({ ctx, rec, src }) {
+    for (const o of rec.origins.filter((x) => x.kind === 'pack')) {
+        try {
+            const dir = await packDirectory(ctx, `${ctx.path}/${o.pack}`);
+            const entry = dir?.entries.find((e) => e.name === src.path);
+            if (entry) return { source: dir.source, entry };
+        } catch { /* the next pack may hold it */ }
+    }
+    return null;
+}
+
+/**
+ * The bytes of the recording from one of the song's packs, or null. Only its entry is read: opening the pack would also
+ * read every score, and a phone cannot hold those beside a long song.
+ */
+async function packedAudio(at, openPack) {
+    if (!openPack) {
+        const found = await packedEntry(at);
+        try { return found ? await readEntry(found.source, found.entry) : null; } catch { return null; }
+    }
+    for (const o of at.rec.origins.filter((x) => x.kind === 'pack')) {
+        try {
+            const source = await at.ctx.lib.fileSource?.(`${at.ctx.path}/${o.pack}`);
+            const bytes = source && await (await openPack(source)).file(at.src.path);
+            if (bytes) return bytes;
+        } catch { /* the next pack may hold it */ }
+    }
+    return null;
+}
+
+/**
+ * `size` and `read(start, end)` over the recording where it lies in a pack, or null when no pack stores it uncompressed:
+ * a long song's stems are together far too large to hold in memory.
+ */
+async function packedSource(at) {
+    const found = await packedEntry(at);
+    const range = found && entryRange(found.entry);
+    if (!range) return null;
+    const size = range.end - range.start;
+    return { size, read: (start, end) => found.source.read(range.start + start, range.start + Math.min(end, size)) };
 }
 
 async function readPathAudio(id, { openPack }) {
@@ -429,7 +458,8 @@ async function readPathAudio(id, { openPack }) {
 
 /**
  * `pathAudioFile` with `size` and `read(start, end)` in place of `data`: a file in the song folder is read where it is.
- * A recording only a pack holds is read whole once. Null for a file that is not there.
+ * A recording only a pack holds is read where it is in the pack; one the pack compressed is read whole once. Null for a
+ * file that is not there.
  */
 export function pathAudioSource(id, opts = {}) {
     const ref = parsePathAudioId(id);
@@ -441,6 +471,8 @@ export function pathAudioSource(id, opts = {}) {
         let file = null;
         try { file = await ctx.lib.fileSource?.(`${ctx.path}/${src.path}`); } catch { file = null; }
         if (file) return { ...meta, size: file.size, read: file.read };
+        const inPack = opts.openPack ? null : await packedSource(at);
+        if (inPack) return { ...meta, ...inPack };
         const bytes = await packedAudio(at, opts.openPack);
         return bytes ? { ...meta, ...blobSource(bytes) } : null;
     });

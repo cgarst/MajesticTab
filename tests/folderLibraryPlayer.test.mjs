@@ -9,7 +9,7 @@ import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { buildMpak, concatParts } from '../src/mpak/pack.js';
 import { sha256 } from '../src/utils/sha256.js';
-import { pathPlayerKey, keyStorage, forgetPathContexts, pathWritesDone, pathAudioFile, pathAudioList, makePathKey, pathVideos, pathMoveVideo, pathRemoveVideo, pathRemoveAudio, setWriteFailureNotifier } from '../src/folderLibraryPlayer.js';
+import { pathPlayerKey, pathAudioSource, pathAudioId, keyStorage, forgetPathContexts, pathWritesDone, pathAudioFile, pathAudioList, makePathKey, pathVideos, pathMoveVideo, pathRemoveVideo, pathRemoveAudio, setWriteFailureNotifier } from '../src/folderLibraryPlayer.js';
 import { listRecordingMeta } from '../src/audioSync/recordingMeta.js';
 import { loadRecord, listRecords, listOwnRecords, saveRecord, deleteRecord, loadRestorePoint } from '../src/audioSync/syncStore.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
@@ -194,6 +194,22 @@ test('writes: a loose score\'s and a pack recording\'s mapping go to the song-le
     assert.equal(rec.syncs[0].points, 3, 'the person\'s mapping wins over the pack\'s');
     assert.equal(lib.getSong(K).recordings.length, 1, 'no second recording for the disagreeing mapping');
     assert.ok(lead);
+});
+
+test('a recording only a pack holds is read where it is in the pack, never whole', async () => {
+    const { open, lib } = await setup();
+    open(K, null, 'Packed');
+    const fileSource = lib.fileSource.bind(lib);
+    let largest = 0;
+    lib.fileSource = async (path) => {
+        const source = await fileSource(path);
+        return source && { ...source, read: (start, end) => { largest = Math.max(largest, end - start); return source.read(start, end); } };
+    };
+    const part = await pathAudioSource(pathAudioId(K, 'r1'));
+    assert.equal(part.size, 300000);
+    assert.deepEqual(Array.from(await part.read(1000, 1004)), [1000, 1001, 1002, 1003].map((i) => i % 251));
+    assert.equal((await part.read(299990, 400000)).length, 10, 'a read stops at the end of the recording');
+    assert.ok(largest < 300000, `a read of ${largest} bytes took the whole recording`);
 });
 
 test('clearing a mapping writes it empty (nothing is deleted)', async () => {

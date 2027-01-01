@@ -3,7 +3,8 @@
 // packs, so it holds only a stub of each sync map: { stub: 1, anchorType, count, hash }. The points are read back from the
 // pack when the song is opened; an export reads them itself (library-read). `hash` is of the map's content, so the merge still tells two maps apart.
 // The stubs and hashes are made in Rust (libraryRules.js: `slimSummary`, `syncKeys`).
-import { bytesSource, packSummary } from '../mpak/pack.js';
+import { bytesSource, openPackIndex, packSummary } from '../mpak/pack.js';
+import { flattenStemLayer } from '../mpak/stemLayer.js';
 import { libraryRule } from './libraryRules.js';
 import { storeSource } from './packStore.js';
 
@@ -20,6 +21,16 @@ export async function readPackSummary(source) {
 
 export const packSummaryOfBytes = (bytes) => readPackSummary(bytesSource(bytes));
 
+/** The sync maps of a pack, without its scores. One that cannot be read is left out. */
+async function readSyncMaps(source) {
+    const pack = await openPackIndex(source);
+    const paths = new Set(flattenStemLayer(pack.manifest.recordings || []).flatMap((rec) => Object.values(rec?.sync || {})));
+    const maps = await Promise.all([...paths].map(async (path) => {
+        try { return JSON.parse(new TextDecoder().decode(await pack.file(path))); } catch { return null; }
+    }));
+    return maps.filter((data) => Array.isArray(data?.points));
+}
+
 const stubsOf = (view) => (view?.recordings || []).flatMap((r) => (r.syncs || []).filter((s) => isSyncStub(s.data)));
 
 /**
@@ -34,8 +45,7 @@ export async function readViewSyncs(store, view, known) {
             const path = `${view.path}/${rel}`;
             const entry = await store.stat(path);
             if (!entry) continue;
-            const summary = await readPackSummary(storeSource(store, path, entry.size, entry.version));
-            const maps = (summary?.recordings || []).flatMap((rec) => Object.values(rec.sync || {})).filter((data) => Array.isArray(data?.points));
+            const maps = await readSyncMaps(storeSource(store, path, entry.size, entry.version));
             const keys = maps.length ? await libraryRule('syncKeys', { data: maps }) : [];
             maps.forEach((data, i) => known.set(keys[i], data));
         } catch (err) { console.warn(`[library] the sync points of ${rel} could not be read`, err); }

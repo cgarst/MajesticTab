@@ -71,3 +71,23 @@ test('a view built from stubs gets its points back from the pack', async () => {
     applySyncs(view, known);
     assert.equal(view.recordings[0].syncs[0].data.points[1].timeMs, 1000);
 });
+
+test('the points of a pack are read without reading its scores', async () => {
+    const score = new Uint8Array(300000);
+    for (let at = 0; at < score.length; at += 65536) crypto.getRandomValues(score.subarray(at, at + 65536));   // bytes that do not compress
+    const sync = u8(JSON.stringify(data([0, 1000])));
+    const manifest = {
+        format: 'mpak', version: 1, id: '11111111-1111-4111-8111-111111111111', song: { title: 'T', artist: 'A' },
+        scores: [{ id: 's1', sha256: await sha256(score), size: score.length, format: 'pdf', path: 'scores/t.pdf' }],
+        recordings: [{ id: 'r1', role: 'original', sources: [{ type: 'youtube', videoId: 'abc123abc12' }], sync: { s1: 'sync/a.json' } }],
+    };
+    const bytes = await concatParts((await buildMpak(manifest, new Map([['scores/t.pdf', score], ['sync/a.json', sync]]))).parts);
+    let largest = 0;
+    const store = { stat: async () => ({ size: bytes.length, version: '1' }), read: async (path, { range }) => { largest = Math.max(largest, range.end - range.start); return bytes.slice(range.start, range.end); } };
+    const hash = await syncKey(data([0, 1000]));
+    const view = { path: 'A/B/T', recordings: [{ syncs: [{ data: { stub: 1, hash }, origins: [{ kind: 'pack', pack: 'a.mpak' }] }] }] };
+    const known = new Map();
+    await readViewSyncs(store, view, known);
+    assert.deepEqual(known.get(hash).points, data([0, 1000]).points);
+    assert.ok(largest < score.length, `a read of ${largest} bytes took the score`);
+});

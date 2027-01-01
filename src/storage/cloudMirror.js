@@ -6,7 +6,7 @@
 // A server whose versions are SHA-256 fingerprints spares the reader the scores: the file list carries them as `sha256`.
 // The reader normally takes scores' hashes and packs' contents from song.json's index. For a file the index does not
 // cover, the copy holds a stand-in: the score itself, or a pack of only the manifest and sync files.
-import { openMpak, zipParts, concatParts } from '../mpak/pack.js';
+import { openPackIndex, zipParts, concatParts } from '../mpak/pack.js';
 import { sha256 } from '../utils/sha256.js';
 import { updateBookJson, putBookIndex, unindexedPdfs } from './bookJson.js';
 import { storeSource } from './packStore.js';
@@ -23,7 +23,7 @@ const dirOf = (p) => p.slice(0, Math.max(0, p.lastIndexOf('/')));
 
 /** A pack holding only what the reader reads of a pack. */
 async function skeletonPack(source) {
-    const opened = await openMpak(source);
+    const opened = await openPackIndex(source);
     const names = ['manifest.json', ...(opened.manifest?.recordings || []).flatMap((r) => [r, ...(r?.stems || [])].flatMap((x) => Object.values(x?.sync || {})))];
     const files = [{ name: 'manifest.json', data: enc.encode(JSON.stringify(opened.manifest)) }];
     for (const name of new Set(names.slice(1))) {

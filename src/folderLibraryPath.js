@@ -142,8 +142,8 @@ async function packScoreFile(lib, ref, unpack) {
     try {
         const source = typeof lib.fileSource === 'function' ? await lib.fileSource(ref.path) : null;
         if (!source) return null;
-        const open = unpack || (await import('./mpak.js')).unpackMpak;
-        const u = await open(source);
+        if (!unpack) return (await (await import('./mpak.js')).unpackMpakScore(source, ref.packScoreId))?.tabFile || null;
+        const u = await unpack(source);
         const hit = [{ score: u.score, file: u.tabFile }, ...(u.otherScores || [])].find((x) => x.score.id === ref.packScoreId);
         return hit?.file || null;   // the merged view chose the score; a pack whose chosen score cannot be shown does not fall back to another
     } catch { return null; }

@@ -10,6 +10,7 @@ import {
     derivedPackId,
     bytesSource,
     packReady,
+    openPackIndex,
     readDirectory,
     readEntry,
     openMpak as coreOpenMpak,
@@ -983,6 +984,32 @@ export async function unpackMpak(input, options = {}) {
         });
     // packFile: the pack as it was given (a File or Blob), so the folder library can keep it byte for byte
     return { header, opened, part: opened, tabFile, score, otherScores, packName: input?.name || '', packFile: input && typeof input.arrayBuffer === 'function' ? input : null };
+}
+
+/**
+ * One score of a pack as `{ score, tabFile }`, the file `unpackMpak` would give for it, reading only the manifest and
+ * that score. A long song's PDF scores are many megabytes, and opening the whole pack for a Guitar Pro tab holds them all
+ * several times over. Null when the pack has no such score to show. For a pack the library has already checked.
+ */
+export async function unpackMpakScore(input, scoreId) {
+    const { manifest, entries, file } = await openPackIndex(asByteSource(input));
+    const read = async (path) => (entries.includes(path) ? file(path) : null);
+    const supported = (manifest.scores || []).filter((sc) => SUPPORTED_SCORE_FORMATS.includes(sc.format));
+    const score = supported.find((sc) => sc.id === scoreId);
+    const bytes = score?.path ? await read(score.path) : null;
+    if (!bytes) return null;
+    const tabFile = scoreFileOf(score, bytes);
+    if (score === supported[0]) {
+        const midi = ['txt', 'pdf'].includes(score.format) && manifest.scores.find((sc) => sc.format === 'midi');
+        const midiBytes = midi?.path && await read(midi.path);
+        if (midiBytes) {
+            tabFile.synthMidiBytes = midiBytes;
+            tabFile.synthMidiName = midi.name || 'score.mid';
+        }
+        tabFile.mpakSong = normalizeMpakSong(manifest.song, manifest);
+        if (isPackId(manifest.id)) tabFile.mpakId = manifest.id;
+    }
+    return { score, tabFile };
 }
 
 const PENDING_BROWSER_TARGET_KEY = 'majestictab_pending_browser_target';

@@ -3,7 +3,7 @@
 // `rig.mrig` a library song keeps in its folder. A "bundle" is { rigs, captures: Map(path -> bytes), tones }, where
 // `rigs` are in the spec's form and `tones` are [{ scoreSha256, changes }]. Pure: no DOM, no device.
 
-import { openMpak, readDirectory, readEntry, zipParts, concatParts, bytesSource, checkEntryName, packReady } from '../mpak/pack.js';
+import { openPackIndex, readDirectory, readEntry, zipParts, concatParts, bytesSource, checkEntryName, packReady } from '../mpak/pack.js';
 import { sha256 } from '../utils/sha256.js';
 import { PEDALS, PRESET_KNOBS } from './pedals.js';
 import { SLOTS } from './toneMap.js';
@@ -162,7 +162,7 @@ export async function readSongRig(store, view) {
         // Read in pieces: the pack may hold hours of audio
         const source = e.size === undefined ? bytesSource(await store.read(e.path))
             : { size: e.size, read: (start, end) => store.read(e.path, { range: { start, end } }) };
-        const bundle = await bundleOfPack(await openMpak(source));
+        const bundle = await bundleOfPack(await openPackIndex(source));
         if (bundle) return { ...bundle, source: 'pack' };
     }
     return null;
