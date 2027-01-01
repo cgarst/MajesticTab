@@ -825,6 +825,11 @@ export function formatTuningFromMidi(midiArray) {
 /**
  * Extract rich score metadata including tunings, max guitar string count, primary tuning, title, artist, album.
  */
+/** The tuning the file gives a staff, under any fit (tabAdapter.js) or added strings (applyScoreStringCount). */
+export function writtenTunings(staff) {
+    return staff._adaptOrig?.tunings || staff._originalTunings || staff.stringTuning?.tunings || [];
+}
+
 export function extractScoreMetadata(score, instrumentMode = getInstrumentMode()) {
     if (!score || !Array.isArray(score.tracks)) {
         return {
@@ -856,9 +861,8 @@ export function extractScoreMetadata(score, instrumentMode = getInstrumentMode()
         const staffTunings = [];
         for (const staff of (track.staves || [])) {
             if (staff.isPercussion) continue;
-            if (staff.stringTuning?.tunings && staff.stringTuning.tunings.length > 0) {
-                staffTunings.push(staff.stringTuning.tunings);
-            }
+            const tunings = writtenTunings(staff);
+            if (tunings.length > 0) staffTunings.push(tunings);
         }
         if (staffTunings.length === 0 && track.tuning && Array.isArray(track.tuning) && track.tuning.length > 0) {
             staffTunings.push(track.tuning);
@@ -1231,7 +1235,7 @@ export function clearTabStringCountPreference(file, instrumentMode = getInstrume
 /**
  * Returns the maximum native string count among active instrument tracks in a score.
  */
-export function getScoreMaxStringsForMode(score, instrumentMode = getInstrumentMode()) {
+export function getScoreMaxStringsForMode(score, instrumentMode = getInstrumentMode(), tuningsOf = (staff) => staff._originalTunings || staff.stringTuning.tunings || []) {
     if (!score || !Array.isArray(score.tracks)) return instrumentMode === 'bass' ? 4 : 6;
     const activeTracks = getActiveInstrumentTracks(score, instrumentMode).map(ti => ti.track);
     let max = 0;
@@ -1239,7 +1243,7 @@ export function getScoreMaxStringsForMode(score, instrumentMode = getInstrumentM
         if (isTrackPercussion(track)) continue;
         for (const staff of (track.staves || [])) {
             if (staff.isPercussion || !staff.stringTuning) continue;
-            const count = staff._originalTunings?.length || staff.stringTuning.tunings?.length || 0;
+            const count = tuningsOf(staff).length;
             if (count > max) max = count;
         }
     }

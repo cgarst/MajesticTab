@@ -4,7 +4,7 @@
 // on this device, like View, and Reset goes back to your usual guitar (Settings, Defaults), which every song starts on.
 // The controls are the original ones from the Song panel (ids kept), moved here by this file.
 
-import { getScoreMaxStringsForMode, formatTuningFromMidi, getInstrumentMode, getDefaultGpStringCount, getTabStringCountPreference, getDefaultInstrumentMode, getTabInstrumentModePreference, setTabInstrumentModePreference } from './tuningUtils.js';
+import { getScoreMaxStringsForMode, writtenTunings, formatTuningFromMidi, getInstrumentMode, getDefaultGpStringCount, getTabStringCountPreference, getDefaultInstrumentMode, getTabInstrumentModePreference, setTabInstrumentModePreference } from './tuningUtils.js';
 import { markChanged } from './changedDot.js';
 import { getTabAdaptPref, getUsualGuitar, getSongGuitar, findAdaptTuning, sameFit } from './tabAdapter.js';
 
@@ -21,13 +21,13 @@ function currentScore() {
 function describeWrittenFor(score) {
     if (!score) return '';
     const mode = getInstrumentMode();
-    const count = getScoreMaxStringsForMode(score, mode);
+    const count = getScoreMaxStringsForMode(score, mode, writtenTunings);
     let tuning = null;
     for (const track of score.tracks || []) {
         if (track.isPercussion) continue;
-        const staff = (track.staves || []).find((s) => !s.isPercussion && (s._originalTunings || s.stringTuning?.tunings)?.length);
+        const staff = (track.staves || []).find((s) => !s.isPercussion && writtenTunings(s).length);
         if (staff) {
-            tuning = formatTuningFromMidi(staff._originalTunings || staff.stringTuning.tunings);
+            tuning = formatTuningFromMidi(writtenTunings(staff));
             break;
         }
     }
