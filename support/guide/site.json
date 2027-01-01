@@ -137,7 +137,7 @@
         {
           "slug": "tuner",
           "title": "Tuner",
-          "desc": "Tune your guitar with the microphone."
+          "desc": "Tune your guitar with the microphone or NAM Rig’s interface."
         },
         {
           "slug": "metronome",
