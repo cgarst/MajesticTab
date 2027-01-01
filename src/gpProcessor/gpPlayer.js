@@ -2333,6 +2333,7 @@ export function detachAlphaTabApi() {
     }
     currentApi = null;
     currentScore = null;
+    systemByBarLookup = systemByBar = turnScore = null; // they lead to every note of the score
     synthPlayerState.isPlaying = false;
     synthPlayerState.isReady = false;
     synthPlayerState.soundFontLoaded = false;

@@ -1,7 +1,7 @@
 import { loadGuitarPro, getDefaultGpNotationMode, GP_DISPLAY_SCALE, GP_STRETCH_FORCE, getActiveInstrumentTracks, getGpNotationMode, getGpStaveProfile, saveHiddenTracks } from './gpProcessor.js';
 import { hideLoadingBar } from '../main.js';
 import { getPagesPerView, pageGapPx } from '../utils/viewModeUtils.js';
-import { enableContinuousScrollTracking } from '../utils/scrollUtils.js';
+import { enableContinuousScrollTracking, disableContinuousScrollTracking } from '../utils/scrollUtils.js';
 import { createPageWrapper, createPageContainer, clearOutput, updatePageIndicator, updateScrollIndicator } from '../utils/renderUtils.js';
 import { updateActiveSong } from '../soundPlayer.js';
 import { updateSongForAudioFile } from '../audioSync/audioFilePlayer.js';
@@ -67,8 +67,20 @@ export const gpState = {
         if (mixerList) mixerList.innerHTML = '';
         const stringCountSection = document.getElementById('scoreOptionsStringCountSection');
         if (stringCountSection) stringCountSection.style.display = 'none';
+        releaseScoreControls();
     }
 };
+
+/** The View controls and the scroll listener of a closed score let go of it, so it is not in memory while the next one loads. */
+function releaseScoreControls() {
+    for (const id of ['synthShowAllTracksBtn', 'tabTrackColorSwitch', 'adaptEnableSwitch', 'adaptTuningSelect', 'adaptCapoSelect', 'adaptSections']) {
+        const control = document.getElementById(id);
+        if (control) control.onclick = control.onchange = null;
+    }
+    document.querySelectorAll('input[name="adaptMethodRadio"]').forEach((r) => { r.onchange = null; });
+    const output = document.getElementById('output');
+    if (output) disableContinuousScrollTracking(output);
+}
 
 export function setGpLayoutMode(mode) {
     if (mode === 'page' || mode === 'vertical' || mode === 'horizontal') {

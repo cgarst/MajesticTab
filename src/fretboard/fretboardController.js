@@ -1214,6 +1214,12 @@ class FretboardController {
         clearInterval(this.presenceTimer);
         this.presenceTimer = null;
         this.visibleTracks = [];
+        // A long score is hundreds of megabytes: held here it would still be in memory while the next one loads
+        this.currentApi = null;
+        this.activeScore = null;
+        this.playbackContext = null;
+        this.presence = null;
+        this.necks.forEach((n) => { n.spec.tracks = []; });
         this.setScoreAvailable(false);
     }
 
