@@ -4,17 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>MajesticTab - Guitar Tab Reader and Practice App</title>
-  <meta name="description" content="Mute the guitar on your favorite recording and play it yourself. MajesticTab is an open source guitar tab reader and practice app for Guitar Pro, PDF and text tabs. No subscriptions, no ads, works offline.">
+  <meta name="description" content="Mute the guitar on your favorite recording and play it yourself. MajesticTab is an open source guitar tab reader and practice app with built-in NAM amps and pedals, for Guitar Pro, PDF and text tabs. No subscriptions, no ads, works offline.">
   <meta name="theme-color" content="#1e2636">
   <meta name="google-site-verification" content="5sKJsl94afyTk8Pkce6pO-hymkdKBY6NWj-wfZMaCDA" />
   <link rel="canonical" href="https://majestictab.zathu.net/">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta name="author" content="MajesticTab">
-  <meta name="keywords" content="guitar tab reader, Guitar Pro viewer, Guitar Pro player, GP5 viewer, tab player, guitar practice app, PDF tab reader, Steam Deck, jam mode, guitar tuner">
+  <meta name="keywords" content="guitar tab reader, Neural Amp Modeler, NAM player, guitar amp app, Guitar Pro viewer, Guitar Pro player, GP5 viewer, tab player, guitar practice app, PDF tab reader, Steam Deck, jam mode, guitar tuner">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="MajesticTab">
   <meta property="og:title" content="MajesticTab - Guitar Tab Reader and Practice App">
-  <meta property="og:description" content="Mute the guitar on your favorite recording and play it yourself. Slow it down, loop the hard parts, fit any tab to your tuning. No subscriptions, no ads, works offline.">
+  <meta property="og:description" content="Mute the guitar on your favorite recording and play it yourself through built-in amps. Slow it down, loop the hard parts, fit any tab to your tuning. No subscriptions, no ads, works offline.">
   <meta property="og:url" content="https://majestictab.zathu.net/">
   <meta property="og:image" content="https://majestictab.zathu.net/img/app/og.jpg">
   <meta property="og:image:width" content="1200">
@@ -23,7 +23,7 @@
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="MajesticTab - Guitar Tab Reader and Practice App">
-  <meta name="twitter:description" content="Mute the guitar on your favorite recording and play it yourself. Slow it down, loop the hard parts, fit any tab to your tuning.">
+  <meta name="twitter:description" content="Mute the guitar on your favorite recording and play it yourself through built-in amps. Slow it down, loop the hard parts, fit any tab to your tuning.">
   <meta name="twitter:image" content="https://majestictab.zathu.net/img/app/og.jpg">
   <script type="application/ld+json">
   {
@@ -40,11 +40,11 @@
         "@id": "https://majestictab.zathu.net/#app",
         "name": "MajesticTab",
         "url": "https://majestictab.zathu.net/",
-        "description": "Guitar tab reader and practice app for Guitar Pro, PDF, and text tabs. Mute the guitar on the original recording and play it yourself, with a virtual fretboard, a tuner, and local-network jam mode. No subscriptions, no ads, no account.",
+        "description": "Guitar tab reader and practice app for Guitar Pro, PDF, and text tabs. Mute the guitar on the original recording and play it yourself, with NAM amp captures and pedals, a virtual fretboard, a tuner, and local-network jam mode. No subscriptions, no ads, no account.",
         "applicationCategory": "MusicApplication",
         "operatingSystem": "Windows, macOS, Linux, Android, iOS, iPadOS",
         "image": "https://majestictab.zathu.net/img/app/og.jpg",
-        "screenshot": ["https://majestictab.zathu.net/img/app/reader.webp", "https://majestictab.zathu.net/img/app/practice.webp", "https://majestictab.zathu.net/img/app/stems.webp"],
+        "screenshot": ["https://majestictab.zathu.net/img/app/reader.webp", "https://majestictab.zathu.net/img/app/practice.webp", "https://majestictab.zathu.net/img/app/stems.webp", "https://majestictab.zathu.net/img/app/rig.webp"],
         "downloadUrl": "https://majestictab.zathu.net/#download",
         "offers": [
           { "@type": "Offer", "name": "MajesticTab" }
@@ -67,6 +67,7 @@
     <a class="brand" href="#top" aria-label="MajesticTab home"><span class="tile"><img src="icons/mark.svg" width="28" height="29" alt=""></span><span>Majestic<b>Tab</b></span></a>
     <nav class="nav" aria-label="Main">
       <a href="#stems">Play along</a>
+      <a href="#rig">NAM Rig</a>
       <a href="#library">Library</a>
       <a href="#jam">Jam</a>
       <a href="#compare">Compare</a>
@@ -82,7 +83,7 @@
   <div class="wrap">
     <div>
       <h1 id="hero-h">The open source guitar tab reader for all your devices</h1>
-      <p class="lead">Mute the guitar on your favorite recording and play it yourself. MajesticTab shows you the tab and follows along bar by bar.</p>
+      <p class="lead">Mute the guitar on your favorite recording and play it yourself. MajesticTab shows you the tab, follows along bar by bar and has amps and pedals built in.</p>
       <div class="hero-act">
         <a class="btn" href="#download">Get MajesticTab</a>
         <a class="text-link" href="#stems">See how it works</a>
@@ -143,6 +144,33 @@
   </div>
 </section>
 
+<section class="sec" id="rig" aria-labelledby="rig-h">
+  <div class="wrap">
+    <div class="step rv">
+      <div class="step-text">
+        <h2 id="rig-h">Plug in and play through NAM Rig</h2>
+        <p style="margin-top:16px">Your amp and pedals are in the app. Plug your guitar into an audio interface and play along with the band through Neural Amp Modeler (NAM) captures.</p>
+      </div>
+      <figure class="shot"><picture><source media="(max-width: 767px)" srcset="img/app/rig-phone.webp" width="780" height="1688"><img src="img/app/rig.webp" width="2880" height="1800" alt="NAM Rig switched on, with an amp capture, a cabinet, and chorus and reverb pedals" loading="lazy"></picture></figure>
+    </div>
+    <div class="feat-grid" style="margin-top:64px">
+      <div class="fgroup rv">
+        <h3>Amps and pedals</h3>
+        <p>Start with the sample rigs, or load your own .nam captures and cabinet files. Add compressor, EQ, chorus, flanger, phaser, tremolo, delay and reverb pedals.</p>
+      </div>
+      <div class="fgroup rv" style="--d:1">
+        <h3>The sound follows the tab</h3>
+        <p>NAM Rig switches between clean, rhythm and lead as a Guitar Pro tab plays. Change any part it picks, and save the rig with the song.</p>
+      </div>
+      <div class="fgroup rv" style="--d:2">
+        <h3>Stay in one tuning</h3>
+        <p>NAM Rig can shift your sound to the tab's tuning, so you play a down-tuned song without retuning.</p>
+        <p><a class="text-link" href="guide/nam-rig.html">How to set up NAM Rig</a></p>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="sec" id="guitar" aria-labelledby="gt-h">
   <div class="wrap">
     <div class="step rv">
@@ -182,7 +210,7 @@
         </div>
         <div class="panel" role="tabpanel" id="p-guitar" aria-labelledby="t-guitar" data-p="guitar" hidden>
           <h3>Guitar</h3>
-          <p>Strings, tuning and capo for the guitar in your hands.</p>
+          <p>Strings, tuning and capo for the guitar in your hands, and NAM Rig for its sound.</p>
         </div>
         <div class="panel" role="tabpanel" id="p-tools" aria-labelledby="t-tools" data-p="tools" hidden>
           <h3>Tools</h3>
@@ -455,6 +483,22 @@
               <td><span class="cmp-no" aria-label="No">✕</span></td>
             </tr>
             <tr>
+              <th scope="row"><a href="#rig">Play your guitar through amp and effect sounds</a></th>
+              <td class="is-mt"><span class="cmp-yes" aria-label="Yes">✓</span></td>
+              <td><span class="cmp-yes" aria-label="Yes">✓</span></td>
+              <td><span class="cmp-no" aria-label="No">✕</span></td>
+              <td><span class="cmp-no" aria-label="No">✕</span></td>
+              <td><span class="cmp-tag">Separate app</span></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="#rig">Neural Amp Modeler (NAM) captures</a></th>
+              <td class="is-mt"><span class="cmp-yes" aria-label="Yes">✓</span></td>
+              <td><span class="cmp-no" aria-label="No">✕</span></td>
+              <td><span class="cmp-no" aria-label="No">✕</span></td>
+              <td><span class="cmp-no" aria-label="No">✕</span></td>
+              <td><span class="cmp-no" aria-label="No">✕</span></td>
+            </tr>
+            <tr>
               <th scope="row"><a href="#guitar">Live guitar adaptation (tuning, capo, add strings)</a></th>
               <td class="is-mt"><span class="cmp-yes" aria-label="Yes">✓</span></td>
               <td><span class="cmp-no" aria-label="No">✕</span></td>
@@ -584,6 +628,10 @@
       <div class="qa rv">
         <h3>Can I use my library from a web browser?</h3>
         <p>Yes, on your own network or VPN. Turn on Remote access in the desktop app, or self-host MajesticTab as a web service with Docker. See <a href="guide/browser-access.html">how to set it up</a>.</p>
+      </div>
+      <div class="qa rv">
+        <h3>What do I need for NAM Rig?</h3>
+        <p>Your guitar and an audio interface, in the Windows, Mac, Linux, Android, iPhone or iPad app. Android needs version 10 or later. NAM Rig isn't available on TVs or in a web browser.</p>
       </div>
       <div class="qa rv">
         <h3>Which files can I open?</h3>

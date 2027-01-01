@@ -5,6 +5,11 @@ Play along with the real song
 • Add a song's audio file to its Guitar Pro tab and the cursor lines up with every bar automatically. Tap along to map a recording yourself, and the cursor follows it through tempo changes.
 • Add a backing track to the same tab and switch between it and the original.
 
+Plug in and play through NAM Rig
+• Plug your guitar into an audio interface and play through the sample amp rigs, or load your own Neural Amp Modeler (NAM) captures and cabinet files. Add pedals from compressor to reverb.
+• Presets switch between clean, rhythm and lead as a Guitar Pro tab plays, with the backing track behind you.
+• Keep a rig with a song, or shift your sound to the tab's tuning without retuning your guitar. NAM Rig is not available on TVs.
+
 Learn it at your pace
 • Slow a song down to 50% or speed it up to 125%, loop the bars you are learning, and use the count-in, the metronome and a 10-second rewind.
 • A virtual fretboard lights up the notes of the current beat, in a color for each track, with a left-handed option.

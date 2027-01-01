@@ -82,11 +82,27 @@
       onEvent?.onmessage?.({ type: 'reconciled', result: { roots, state: { table: {}, songs: {}, token: null }, removed: [] } });
       return { status: 'done', hashes };
     };
+    // NAM Rig without the audio: enough for its screen to draw, switch on and take the sample rigs. A TV has none.
+    const captures = {};
+    const rig = { running: false, active: 0 };
+    const device = (id, name) => ({ id, name });
+    const rigCommands = /Android TV/.test(navigator.userAgent) ? {} : {
+      rig_status: () => ({ ...rig, busy: false, errors: 0, lost: false, captured: Date.now(), played: Date.now() }),
+      rig_devices: () => ({ inputs: [device('in', 'USB audio interface')], outputs: [device('out', 'USB audio interface')], buffers: [64, 128, 256], asio_buffers: [], asio: false, exclusive: false, moves: false, default_output: 'out', fixed: false }),
+      rig_apply: (args) => { rig.running = true; rig.active = args.config?.active || 0; return { bridge: null, turn_down: false }; },
+      rig_select: (args) => { rig.active = args.preset; },
+      rig_stop: () => { rig.running = false; },
+      rig_asio: () => false,
+      rig_capture_write: (args) => { captures[args.name] = args.data; return args.name; },
+      rig_capture_read: (args) => captures[args.name] || [],
+    };
+    window.__mockRig = 'rig_status' in rigCommands;
     window.__TAURI__ = {
       event: { listen: async () => () => {} },
       core: {
         Channel,
         invoke: async (cmd, args) => {
+          if (Object.hasOwn(rigCommands, cmd)) return rigCommands[cmd](args);
           if (cmd === 'library_folder_root') return '/mock-library';
           if (cmd === 'library_read_available') return true;
           if (cmd === 'library_read') return readLibrary(args?.onEvent);

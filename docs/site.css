@@ -69,10 +69,11 @@ h3 { font: 600 20px/1.3 var(--font-text); }
 .brand .tile { width: 36px; height: 36px; padding: 4px; background: var(--ink); border-radius: var(--r); }
 .brand .tile img { width: 100%; height: 100%; }
 .nav { display: flex; align-items: center; gap: 4px; }
-.nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; font-size: 15px; color: var(--ink2); border-radius: var(--r); transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
+.nav a { white-space: nowrap; display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; font-size: 15px; color: var(--ink2); border-radius: var(--r); transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
 .nav a:hover { color: var(--ink); background: var(--s2); }
 .nav a.btn { min-height: 44px; padding: 0 20px; font-size: 15px; margin-left: 8px; color: var(--on-action); background: var(--action); }
 .nav a.btn:hover { background: var(--action-hover); }
+@media (max-width: 899px) { .nav a { padding-inline: 7px; font-size: 14px; } .nav a.btn { padding-inline: 14px; } }
 
 /* Hero */
 .hero { padding-block: 40px 96px; }

@@ -217,6 +217,29 @@ if (want('stems')) {
   await cdp('Fetch.disable');
 }
 
+// ---- NAM Rig over the fixture score, switched on with a sample rig. A browser has no rig, so the mock app shell stands in.
+if (want('rig')) {
+  await cdp('Page.enable');
+  const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: MOCK_SHELL });
+  const until = async (js, what) => { for (let i = 0; i < 40; i++) { if (await ev(js)) return; await sleep(500); } throw new Error('rig: ' + what); };
+  for (const [suffix, size] of [['', { w: 1440, h: 900 }], ['-phone', { w: 390, h: 844, mobile: true }]]) {
+    await ev(`localStorage.removeItem('__mock_tauri_fs_v1')`);
+    await open({ ...size, theme: 'Slate Blue' });
+    await ev(`document.documentElement.classList.remove('tauri-macos')`);
+    await click('#fretboardDockBtn[aria-pressed="true"]'); await sleep(700);
+    await until(`!!document.getElementById('rigPill') && document.getElementById('rigPill').style.display !== 'none'`, 'NAM Rig is not offered');
+    await click('#rigToggleBtn');
+    await until(`document.querySelectorAll('#rigChoice option').length > 1`, 'the sample rigs did not appear');
+    await ev(`(() => { const s = document.querySelector('#rigChoice'); s.value = [...s.options].find(o => o.textContent === 'Modern').value; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(700);
+    await click('#rigModal [data-power]');
+    await until(`document.querySelector('#rigModal [data-power]')?.getAttribute('aria-pressed') === 'true'`, 'it did not switch on');
+    await sleep(1500);
+    await shot(`rig${suffix}`);
+  }
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+  await ev(`localStorage.removeItem('__mock_tauri_fs_v1')`);
+}
 // ---- the link preview (og:image), 1200x630
 if (want('og')) {
   await open({ w: 1200, h: 630, theme: 'Slate Blue', dsf: 1 });

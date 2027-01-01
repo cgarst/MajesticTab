@@ -1,1 +1,1 @@
-guitar,tab,tabs,guitar pro,play along,backing track,slow down,loop,practice,metronome,tuner,chords
+guitar,tab,amp,nam,guitar pro,play along,backing track,slow down,loop,practice,metronome,tuner

@@ -90,6 +90,11 @@
           "desc": "Show a tab on 6, 7 or 8 strings, and match your tuning, capo or transposition."
         },
         {
+          "slug": "nam-rig",
+          "title": "NAM Rig",
+          "desc": "Play your guitar through amp captures and pedals that switch with the tab."
+        },
+        {
           "slug": "tools",
           "title": "Fretboard and the Tools menu",
           "desc": "Show the fretboard and open the reference and practice tools from the reader."

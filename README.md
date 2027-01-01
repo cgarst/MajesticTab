@@ -13,7 +13,7 @@
 
 </div>
 
-Mute the guitar on your favorite recording and play it yourself. MajesticTab is a guitar tab reader and practice app that splits an audio file into stems, shows you the tab and follows the recording bar by bar. It opens Guitar Pro files (`.gp`, `.gp3` to `.gp5`, `.gpx`), PDFs, text tabs, and Music Pack (`.mpak`) song files, and works offline. It organizes your tabs by song, can rewrite them to fit a different guitar's tuning or string count, and lets your friends follow along over the local network.
+Mute the guitar on your favorite recording and play it yourself. MajesticTab is a guitar tab reader and practice app that splits an audio file into stems, shows you the tab and follows the recording bar by bar. Plug in your guitar and play through the built-in NAM amp rig. It opens Guitar Pro files (`.gp`, `.gp3` to `.gp5`, `.gpx`), PDFs, text tabs, and Music Pack (`.mpak`) song files, and works offline. It organizes your tabs by song, can rewrite them to fit a different guitar's tuning or string count, and lets your friends follow along over the local network.
 
 ## Download
 
@@ -60,6 +60,19 @@ To map a recording precisely, or to correct one, select **Not mapped** or **Mapp
 Without a recording, the built-in SoundFont synth plays Guitar Pro tabs offline. It allows per-track mixing, custom `.sf2` and `.sf3` SoundFonts, speed adjustment, and looping.
 
 ![The Sound panel with the original recording and a backing track](docs/img/app/original.webp)
+
+### Play through NAM Rig
+
+Plug your guitar into an audio interface and play along through Neural Amp Modeler (NAM) amp captures and pedals.
+
+- Start with the sample rigs, or load your own `.nam` captures and `.wav` cabinet files.
+- Presets switch between clean, rhythm and lead as a Guitar Pro tab plays. You can change any part it picks.
+- Keep a rig with a song, share it as a `.mrig` file, or include it in an exported pack.
+- Shift your sound to a tab's tuning without retuning your guitar.
+
+It works in the Windows, Mac, Linux, Android (10 or later), iPhone and iPad apps, not on TVs or in a browser. [How to set up NAM Rig](https://majestictab.zathu.net/guide/nam-rig.html).
+
+![NAM Rig with an amp capture, a cabinet and two pedals](docs/img/app/rig.webp)
 
 ### Library
 

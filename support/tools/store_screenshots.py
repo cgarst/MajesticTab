@@ -154,15 +154,17 @@ STORES = {
 # Marketing copy: sentence-case headline, one short subtitle. `requires` skips the shot when the channel lacks a capability.
 # `theme` is the app theme (default Slate Blue). Order is the order in the store listing: the first two decide the click.
 # `num` prefixes the file name. It is fixed per shot, because store metadata links to the files by name (05 was the page turn shot).
-# At most 8 shots: Google Play takes no more.
+# At most 8 shots on Google Play, which takes no more (`not_channel` leaves one out there).
 SHOTS = [
     dict(id="stems", headline="Mute the guitar. Play it yourself.", subtitle="Split any song into guitar, bass, drums, keys and vocals on your device.", setup="stems", requires="stemSplit", num=0),
     dict(id="reader", headline="Every guitar part, together", subtitle="Drums, bass and keys stay out of the way.", setup="reader", num=1),
     dict(id="library", headline="A library, not a folder", subtitle="Artists, albums and tracklists for every song you play.", setup="library", num=2),
     dict(id="original", headline="Play along with the record", subtitle="Add a recording, and the cursor follows it bar by bar.", setup="original", num=3),
     dict(id="guitar", headline="Fit it to your guitar", subtitle="7 and 8 strings, tunings and capo, every pitch kept.", setup="guitar", num=4),
+    # Not on TVs, where the app hides NAM Rig. The number is the retired page turn shot's, so it sorts after the guitar shot.
+    dict(id="rig", headline="Plug in and play", subtitle="NAM Rig has amp captures and pedals built in.", setup="rig", not_on=("tv",), num=5),
     dict(id="practice", headline="Practice at your pace", subtitle="Speed, loops, count-in and metronome.", setup="practice", num=6),
-    dict(id="tunings", headline="Browse by tuning", subtitle="Build a set that needs no retuning.", setup="tunings", num=7),
+    dict(id="tunings", headline="Browse by tuning", subtitle="Build a set that needs no retuning.", setup="tunings", not_channel="play", num=7),
     # Jam mode is native-only, so this shot fakes the native shell (tests/jam/mockTauri.js) in a page of its own.
     dict(id="jam", headline="Jam in the same room", subtitle="Everyone on the same bar, from their own device.", setup="jam", own_page=True, num=8),
 ]
@@ -413,6 +415,19 @@ def setup_shot(page, base, kind):
         click(page, f"#{kind}ToggleBtn"); page.wait_for_timeout(900)
         if kind == "guitar":
             setup_guitar_fit(page)
+    elif kind == "rig":
+        click(page, "#fretboardDockBtn, #fretboardCloseBtn"); page.wait_for_timeout(700)
+        page.evaluate("document.querySelector('#rigToggleBtn').click()")
+        # the first opening puts the sample rigs in place of the empty one
+        page.wait_for_selector("#rigChoice option:nth-child(2)", state="attached", timeout=20000)
+        page.evaluate("""(() => { const s = document.querySelector('#rigChoice'); const o = [...s.options].find(o => o.textContent === 'Modern');
+            s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()""")
+        page.wait_for_timeout(700)
+        # Switched on only under the mock shell: a Simulator has no audio interface, which the real rig asks for
+        if page.evaluate("!!window.__mockRig"):
+            page.evaluate("document.querySelector('#rigModal [data-power]').click()")
+            page.wait_for_selector("#rigModal [data-power][aria-pressed='true']", timeout=10000)
+        page.wait_for_timeout(1500)
     elif kind in ("original", "stems"):
         click(page, "#fretboardDockBtn, #fretboardCloseBtn"); page.wait_for_timeout(700)
         # sent in pieces: the native debug bridge (simulator_screenshots.py) takes 1 MiB a request
@@ -803,6 +818,9 @@ def run_store(args, name):
             for shot in SHOTS:
                 if shot.get("requires") and not has_feature(cfg, shot["requires"]):
                     print(f"  skip {shot['id']}: channel lacks {shot['requires']}")
+                    continue
+                if store["device"] in shot.get("not_on", ()) or channel == shot.get("not_channel"):
+                    print(f"  skip {shot['id']}: not in this store's set")
                     continue
                 if shot not in shots:
                     continue
