@@ -10,6 +10,9 @@ after(() => {
 globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 globalThis.MutationObserver = class { observe() {} disconnect() {} };
 globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
+// The same on every computer: node gives the host's platform, and on a Mac main.js would set up the app's audio bridge,
+// which needs the Web Audio classes node does not have
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'node', platform: 'Linux x86_64', maxTouchPoints: 0 } });
 
 // Minimal DOM / Web APIs for Node test environment
 const lsMap = new Map();
