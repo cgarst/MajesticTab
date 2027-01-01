@@ -1196,44 +1196,29 @@ export function forgetSavedGuitar() {
     refitToGuitar(getTabAdaptPref(file));
 }
 
+/** The line under the tuning controls: only what the player has to set or will hear. The score shows the rest. */
 function describeAdaptation(summary, pref) {
     if (!summary) return '';
-    const tuning = findAdaptTuning(pref.tuningName);
-    const fromName = formatTuningFromMidi(summary.from);
+    const by = (n) => `${n > 0 ? 'up' : 'down'} ${Math.abs(n)} semitone${Math.abs(n) === 1 ? '' : 's'}`;
+    const wanted = !summary.pedal && summary.pedalFor;
     const parts = [];
-    const signed = (n) => `${n > 0 ? 'up' : 'down'} ${Math.abs(n)}`;
-    const bars = (summary.sections || []).map((s) => (s.from === s.to ? `${s.from + 1}` : `${s.from + 1}–${s.to + 1}`)).join(', ');
     if (pref.method === 'sound') {
-        if (bars) {
-            parts.push(`Your sound is shifted ${signed(summary.sections[0].semitones)} in bars ${bars}`);
-            if (summary.soundShift) parts.push(`${signed(summary.soundShift)} elsewhere`);
-        } else parts.push(summary.soundShift ? `Your sound is shifted ${signed(summary.soundShift)}` : 'No shift needed');
-        for (const [string, by] of summary.retune) parts.push(`retune string ${string} ${signed(by)}`);
-        if (summary.refingered && !summary.sections) parts.push('tab rewritten to reach its lowest notes');
-        if (summary.remapped) parts.push(`${summary.remapped} note${summary.remapped === 1 ? '' : 's'} moved to another string`);
-        if (summary.unplayable) parts.push(`${summary.unplayable} out of range`);
-        if (summary.dropped) parts.push(`${summary.dropped} left out of chords`);
-        parts.push('heard with NAM Rig on');
-        return parts.join(' · ');
+        const low = summary.sections?.[0];
+        if (summary.soundShift) parts.push(`Your sound goes ${by(summary.soundShift)}`);
+        if (low) parts.push(`${summary.soundShift ? 'Low parts go' : 'Your sound goes'} ${by(low.semitones)}${summary.soundShift ? '' : ' where needed'}`);
+        for (const [string, n] of summary.retune) parts.push(`Retune string ${string} ${by(n)}`);
+        if (!parts.length) parts.push('No shift needed');
+    } else if (pref.method === 'transpose') {
+        parts.push(summary.transpose ? `The song goes ${by(summary.transpose)}` : 'Same pitch');
+    } else if (pref.method === 'capo') {
+        if (summary.capo) parts.push(`Capo on fret ${summary.capo}`);
+        else if (!summary.unplayable) parts.push('No capo needed');
+    } else if (summary.pedal) {
+        parts.push(`Set your pitch pedal ${by(summary.pedal)}`);
+    } else if (wanted) {
+        parts.push(`A pitch pedal set ${by(wanted.semitones)} reaches ${wanted.all ? 'every low note' : 'the most low notes'}`);
     }
-    if (fromName) parts.push(`Adapted from ${fromName}`);
-    if (pref.method === 'transpose') {
-        const toName = tuning?.shortName || 'your tuning';
-        parts[0] = `Transposed ${summary.transpose ? `${signed(summary.transpose)} ` : ''}${fromName ? `from ${fromName} ` : ''}to ${toName}`;
-        parts.push(summary.placed ? 'some frets change' : 'frets unchanged');
-        if (!summary.transpose) parts.push('same pitch');
-        if (summary.dropped) parts.push(`${summary.dropped} left out of chords`);
-        if (summary.unplayable) parts.push(`${summary.unplayable} out of range`);
-        return parts.join(' · ');
-    }
-    parts.push(pref.method === 'capo' ? `Capo ${summary.capo}` : 'Frets shifted to ' + (tuning?.shortName || 'your tuning'));
-    if (summary.pedal) parts.push(`Set your pitch pedal to ${signed(summary.pedal)}`, `Press it in bars ${bars}`);
-    const wanted = summary.pedalFor;
-    if (wanted && !summary.pedal) parts.push(`A pitch pedal set ${signed(wanted.semitones)} reaches ${wanted.all ? 'every' : 'the most'} low note${wanted.all ? '' : 's'}`);
-    if (summary.remapped) parts.push(`${summary.remapped} note${summary.remapped === 1 ? '' : 's'} moved to another string`);
-    if (summary.dropped) parts.push(`${summary.dropped} left out of chords`);
-    if (summary.unplayable) parts.push(`${summary.unplayable} out of range${tuning && !wanted ? ' (try a lower tuning)' : ''}`);
-    if (summary.harmonics) parts.push('harmonics keep their fret position');
+    if (summary.unplayable && !wanted) parts.push('Some notes are out of range');
     return parts.join(' · ');
 }
 
