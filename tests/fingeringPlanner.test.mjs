@@ -110,7 +110,7 @@ test('applyScoreAdaptation keeps every sounding pitch, stays inside the fret ran
     const score = mockScore(bars);
     const original = bars.flat().map(b => b.map(([i, f]) => STD[i] + f));
     for (const [name, method] of [['Eb Standard', 'shift'], ['D Standard', 'shift'], ['Drop D', 'shift'], ['E Standard', 'capo']]) {
-        const sum = applyScoreAdaptation(score, { enabled: true, tuningName: name, method, capo: 2 }, 'guitar');
+        const sum = applyScoreAdaptation(score, { enabled: true, tuningName: name, method: 'shift', useCapo: method === 'capo', capo: 2 }, 'guitar');
         assert.ok(sum, name);
         const staff = score.tracks[0].staves[0];
         const tun = staff.stringTuning.tunings;
@@ -273,7 +273,7 @@ function fitToB(beats, method = 'shift') {
         stringTuning: { tunings: [...TAB7], name: '7-String Standard', finish() {} }
     };
     const score = { tracks: [{ name: 'Acoustic', staves: [staff], tuning: [...TAB7], playbackInfo: {} }] };
-    const summary = applyScoreAdaptation(score, { enabled: true, tuningName: 'B Standard', method, capo: 'auto' }, 'guitar');
+    const summary = applyScoreAdaptation(score, { enabled: true, tuningName: 'B Standard', method: 'shift', useCapo: method === 'capo', capo: 'auto' }, 'guitar');
     const beatsNow = staff.bars[0].voices[0].beats;
     return { summary, placed: notes.map((list, b) => list.map((n) => (beatsNow[b].notes.includes(n) ? [6 - n.string, n.fret] : null))) };
 }

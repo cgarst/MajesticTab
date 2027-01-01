@@ -21,19 +21,26 @@ export function findAdaptTuning(shortName) {
     return KNOWN_TUNINGS.find(t => t.shortName === shortName) || null;
 }
 
+/** A fit as it is used now. Capo was a method of its own before it became an option of "Shift Frets". */
+function readFit(pref) {
+    if (pref?.method !== 'capo') return pref;
+    const { pedal, ...rest } = pref;
+    return { ...rest, method: 'shift', useCapo: true };
+}
+
 /** Last tuning/method the user picked; used as the starting point when opting a new tab in. */
 export function getMyInstrument() {
     try {
         const raw = localStorage.getItem(MY_INSTRUMENT_KEY);
-        const parsed = raw ? JSON.parse(raw) : null;
+        const parsed = raw ? readFit(JSON.parse(raw)) : null;
         if (parsed && findAdaptTuning(parsed.tuningName)) return parsed;
     } catch { /* fall through */ }
     return { tuningName: 'D Standard', method: 'shift', capo: 'auto' };
 }
 
-export function setMyInstrument({ tuningName, method, capo }) {
+export function setMyInstrument({ tuningName, method, capo, useCapo }) {
     try {
-        localStorage.setItem(MY_INSTRUMENT_KEY, JSON.stringify({ tuningName, method, capo }));
+        localStorage.setItem(MY_INSTRUMENT_KEY, JSON.stringify({ tuningName, method, capo, ...(useCapo && { useCapo }) }));
     } catch (e) {
         console.warn('Could not save instrument preference:', e);
     }
@@ -45,7 +52,7 @@ const USUAL_GUITAR_KEY = 'majestictab_usual_guitar';
 export function getUsualGuitar() {
     try {
         const raw = localStorage.getItem(USUAL_GUITAR_KEY);
-        const pref = raw ? JSON.parse(raw) : null;
+        const pref = raw ? readFit(JSON.parse(raw)) : null;
         if (pref?.enabled && findAdaptTuning(pref.tuningName)) return pref;
     } catch { /* fall through */ }
     return null;
@@ -63,7 +70,7 @@ export function getSongGuitar(file) {
     try {
         const raw = localStorage.getItem(key);
         if (!raw) return undefined;
-        const pref = JSON.parse(raw);
+        const pref = readFit(JSON.parse(raw));
         if (!pref?.enabled) return null;
         return findAdaptTuning(pref.tuningName) ? pref : undefined;
     } catch { return undefined; }
@@ -104,13 +111,18 @@ export function setTabAdaptPref(file, pref) {
 /** Whether two fits (null: as written) come to the same: what a method does not use makes no difference. */
 export function sameFit(a, b) {
     if (!a || !b) return !a && !b;
-    const own = { capo: (fit) => fit.capo, shift: usesPedal, sound: (fit) => Boolean(fit.sections) }[a.method];
+    const own = { shift: (fit) => (usesCapo(fit) ? `capo ${fit.capo ?? 'auto'}` : usesPedal(fit)), sound: (fit) => Boolean(fit.sections) }[a.method];
     return a.tuningName === b.tuningName && a.method === b.method && (!own || own(a) === own(b));
 }
 
 /** Whether "Shift Frets" counts on a pitch pedal. What to set it to is worked out from the tab, never chosen. */
 export function usesPedal(pref) {
-    return pref?.method === 'shift' && Boolean(pref.pedal);
+    return pref?.method === 'shift' && Boolean(pref.pedal) && !usesCapo(pref);
+}
+
+/** Whether "Shift Frets" counts on a capo. It takes the place of a pitch pedal: one raises the guitar, the other lowers it. */
+export function usesCapo(pref) {
+    return pref?.method === 'shift' && Boolean(pref.useCapo);
 }
 
 function forEachNote(staff, fn, bars = staff.bars) {
@@ -285,6 +297,20 @@ function pickAutoCapo(tab, player, k) {
     return bestCount > 0 ? bestOffset : 0;
 }
 
+/**
+ * What a capo does for a part: the fret to put it on, or 0 where it would not help, since nothing lines up or it would
+ * cover low notes the guitar has. `all`: every note then keeps its fret. `fits`: every note does without one.
+ */
+function capoAdvice(tab, player, pitches) {
+    const k = pickAlignment(tab, player, pitches, { reachOnly: true });
+    const linesUp = (fret) => pitches.every(({ i }) => tab[i] - player[i + k] === fret);
+    const fits = linesUp(0);
+    const fret = fits ? 0 : pickAutoCapo(tab, player, k);
+    const open = Math.min(...player);
+    if (pitches.some(({ pitch }) => pitch >= open && pitch < open + fret)) return { fret: 0, all: false, fits };
+    return { fret, all: fret > 0 && linesUp(fret), fits };
+}
+
 /** How many semitones the retune moves the sound: the most common pitch difference between aligned strings. */
 function pickTransposeSemitones(tab, player, shift) {
     const counts = new Map();
@@ -380,11 +406,14 @@ function adaptStaff(track, staff, pref, tuning, bars = staff.bars, semitones = 0
         return { notes: moved, remapped: 0, unplayable: 0, harmonics: 0, capo: orig.capo, from: orig.tunings, to: player };
     }
 
+    // A capo the tab is written with raises its open strings
+    const open = tab.map((n) => n + orig.capo);
+    const advice = pref.method === 'shift' && pitches.length ? capoAdvice(open, player, pitches) : null;
     let capo = 0;
-    if (pref.method === 'capo') {
-        capo = Number.isInteger(pref.capo) ? Math.min(MAX_CAPO, Math.max(0, pref.capo)) : pickAutoCapo(tab, player, pickAlignment(tab, player, pitches, { reachOnly: true }));
+    if (usesCapo(pref)) {
+        capo = Number.isInteger(pref.capo) ? Math.min(MAX_CAPO, Math.max(0, pref.capo)) : advice?.fret || 0;
     }
-    const k = pickAlignment(tab, player.map((open) => open + capo), pitches);
+    const k = pickAlignment(capo ? open : tab, player.map((n) => n + capo), pitches);
 
     const summary = { notes: 0, remapped: 0, unplayable: 0, harmonics: 0 };
 
@@ -456,7 +485,7 @@ function adaptStaff(track, staff, pref, tuning, bars = staff.bars, semitones = 0
     staff.capo = capo;
     if (Array.isArray(track.tuning)) track.tuning = [...player];
 
-    return { ...summary, dropped: droppedNotes.size, capo, from: orig.tunings, to: player, placed: true };
+    return { ...summary, dropped: droppedNotes.size, capo, advice, from: orig.tunings, to: player, placed: true };
 }
 
 /**
@@ -725,7 +754,7 @@ export function applyScoreAdaptation(score, pref, instrumentMode = getInstrument
         if (byBar) return byBar;
         // Refinger for the guitar as it will sound
         tuning = { shortName: `${tuning.shortName}, down ${-fit.semitones}`, midi: tuning.midi.map((m) => m + fit.semitones) };
-        pref = { ...pref, method: 'shift' };
+        pref = { ...pref, method: 'shift', useCapo: false };
     }
 
     // What to set a pitch pedal to, when the tab goes below the guitar
@@ -748,7 +777,10 @@ export function applyScoreAdaptation(score, pref, instrumentMode = getInstrument
     const semitones = pref.method === 'transpose' ? transposeInterval(score, instrumentMode, tuning.midi) : 0;
     let placed = false;
     const adaptedStaves = new Set();
-    for (const { track, staff } of getPitchedStaves(score, instrumentMode)) {
+    const staves = getPitchedStaves(score, instrumentMode);
+    const heard = new Set(guitarStaves(staves).map(({ staff }) => staff));
+    const advice = [];
+    for (const { track, staff } of staves) {
         const tunings = Array.isArray(staff.stringTuning.tunings) ? [...staff.stringTuning.tunings] : [];
         if (tunings.length === 0) continue;
         staff._adaptOrig = { tunings, capo: staff.capo || 0, name: staff.stringTuning.name || '' };
@@ -763,11 +795,18 @@ export function applyScoreAdaptation(score, pref, instrumentMode = getInstrument
         total.unplayable += result.unplayable;
         total.harmonics += result.harmonics;
         total.dropped += result.dropped || 0;
-        total.capo = Math.max(total.capo, result.capo);
+        if (heard.has(staff)) {
+            total.capo = Math.max(total.capo, result.capo);
+            if (result.advice) advice.push(result.advice);
+        }
         total.from = total.from || result.from;
         placed ||= Boolean(result.placed);
         adaptedStaves.add(staff);
         adapted = true;
+    }
+    if (advice.length) {
+        const fret = Math.max(...advice.map((a) => a.fret));
+        total.capoFor = { fret, all: advice.every((a) => a.all && a.fret === fret), fits: advice.every((a) => a.fits) };
     }
     if (adapted && pref.method === 'transpose') transposeRemainingStaves(score, adaptedStaves, semitones);
     return adapted ? { ...total, ...sound, ...(pref.method === 'transpose' && { transpose: semitones, placed }) } : null;

@@ -81,7 +81,7 @@ async function guitarFit() {
   await click('label[for="synthStringCount7"]'); await sleep(2500);
   await ev(`(() => { const s = document.querySelector('#adaptTuningSelect'); s.value = '7-String Standard'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await sleep(1500);
-  await click('label[for="adaptMethodCapo"]'); await sleep(800);
+  await click('label[for="adaptUseCapo"]'); await sleep(800);
   await ev(`(() => { const s = document.querySelector('#adaptCapoSelect'); s.value = '2'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await wait(`/Capo \\d/.test(document.querySelector('#adaptSummary')?.textContent || '')`);
   await sleep(1500);
