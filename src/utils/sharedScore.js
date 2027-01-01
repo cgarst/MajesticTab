@@ -3,6 +3,8 @@
 // reader. alphaTab's model of a long song is hundreds of megabytes to build, and a phone's web view is closed when a few
 // of them pile up before they are collected.
 
+import { withoutEmptyVoices } from './emptyVoices.js';
+
 const HOLD_MS = 10000; // long enough for a song to open; a file nothing opens is not kept
 
 let held = null; // { bytes, score, timer }
@@ -14,11 +16,20 @@ function drop() {
     held = null;
 }
 
+function parse(alphaTab, bytes) {
+    const load = (data) => alphaTab.importer.ScoreLoader.loadScoreFromBytes(data, new alphaTab.Settings());
+    const trimmed = withoutEmptyVoices(bytes);
+    if (trimmed !== bytes) {
+        try { return load(trimmed); } catch (err) { console.warn('[score] parsed as it is, its trimmed copy could not be read', err); }
+    }
+    return load(bytes);
+}
+
 /** The parsed score of the file, for reading only: the next caller gets the same object. Throws as alphaTab does. */
 export function readScore(alphaTab, bytes) {
     if (held && same(held.bytes, bytes)) return held.score;
     drop();
-    const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, new alphaTab.Settings());
+    const score = parse(alphaTab, bytes);
     const timer = setTimeout(drop, HOLD_MS);
     timer.unref?.(); // in Node
     held = { bytes, score, timer };
