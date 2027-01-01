@@ -52,12 +52,27 @@ test('the setting comes from the tab, whatever an older saved fit says', () => {
     assert.equal(sum.unplayable, 0);
 });
 
-test('it is held through a gap of two seconds, and let go for a longer one', () => {
-    const t = (tempo, lows) => where(fit(scoreOf([track(bars(8, lows))], tempo), true)).map(([a, b]) => [a, b]);
+test('between two low parts it is let go only when that gains something', () => {
+    // [7, 5] is on the top string, which the guitar loses with the pedal down; HIGH keeps its fret there
+    const t = (tempo, lows, between = [7, 5]) => {
+        const notes = bars(8, lows).map(([n]) => [n === HIGH ? between : n]);
+        return where(fit(scoreOf([track(notes)], tempo), true)).map(([a, b]) => [a, b]);
+    };
     assert.deepEqual(t(120, [1, 3]), [[1, 3]]); // one bar, 2 s
     assert.deepEqual(t(120, [1, 4]), [[1, 1], [4, 4]]);
     assert.deepEqual(t(240, [1, 4]), [[1, 4]]); // two bars, 2 s
     assert.deepEqual(t(60, [1, 3]), [[1, 1], [3, 3]]); // one bar, 4 s
+    assert.deepEqual(t(104, [1, 3], HIGH), [[1, 3]]); // just over 2 s, with the same frets either way
+    assert.deepEqual(t(60, [1, 4], HIGH), [[1, 4]]); // two bars, 8 s
+    assert.deepEqual(t(60, [1, 5], HIGH), [[1, 1], [5, 5]]); // three bars, 12 s
+});
+
+test('NAM Rig shifts the same bars as the pedal', () => {
+    for (const between of [HIGH, [7, 5]]) for (const tempo of [60, 104, 240]) for (const lows of [[1, 3], [1, 4], [1, 7]]) {
+        const song = () => scoreOf([track(bars(8, lows).map(([n]) => [n === HIGH ? between : n]))], tempo);
+        const rig = applyScoreAdaptation(song(), { enabled: true, tuningName: 'E Standard', method: 'sound', sections: true }, 'guitar');
+        assert.deepEqual(where(rig), where(fit(song(), true)));
+    }
 });
 
 test('notes ringing over the bar line keep it down', () => {
@@ -69,11 +84,11 @@ test('notes ringing over the bar line keep it down', () => {
 });
 
 test('only the tracks shown count, and the others stay as written', () => {
-    const mine = track(bars(6, [1])), other = track(bars(6, [4]));
+    const mine = track(bars(8, [1])), other = track(bars(8, [7]));
     const score = scoreOf([mine, other]);
     assert.deepEqual(where(fit(score, true, [0])), [[1, 1, -5]]);
     assert.deepEqual(other.staves[0].stringTuning.tunings, B7);
-    assert.deepEqual(where(fit(score, true)), [[1, 1, -5], [4, 4, -5]]);
+    assert.deepEqual(where(fit(score, true)), [[1, 1, -5], [7, 7, -5]]);
 });
 
 test('a fit is the same only when what its method uses is', () => {

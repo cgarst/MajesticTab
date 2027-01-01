@@ -77,7 +77,8 @@ function shifted(count, lows, starts = [], tie = null) {
 
 test('only the bars that need it are shifted', () => {
     assert.deepEqual(shifted(8, [3]), [[3, 3]]);
-    assert.deepEqual(shifted(8, [1, 5], [4]), [[1, 1], [5, 5]]);
+    assert.deepEqual(shifted(8, [1, 7]), [[1, 1], [7, 7]]); // 10 s apart
+    assert.deepEqual(shifted(8, [1, 5]), [[1, 5]]); // 6 s, played much the same shifted
 });
 
 test('a single bar between two shifted ones is held, and a tie carries the shift on', () => {

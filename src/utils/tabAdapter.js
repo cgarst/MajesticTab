@@ -495,11 +495,11 @@ function pitchesOf(staff, from = 0, to = Infinity) {
     return out;
 }
 
-/** The tab's side of soundFit: the tuning of the guitar staff that goes lowest, and how low that is, over all or some bars. */
-function lowestOfScore(score, instrumentMode, from = 0, to = Infinity, shown = null) {
+/** The tab's side of soundFit: the tuning of the guitar staff that goes lowest, and how low that is. */
+function lowestOfScore(score, instrumentMode, shown = null) {
     let low = null;
     for (const { staff } of guitarStaves(getPitchedStaves(score, instrumentMode, shown))) {
-        const note = pitchesOf(staff, from, to).reduce((a, b) => Math.min(a, b), Infinity);
+        const note = pitchesOf(staff).reduce((a, b) => Math.min(a, b), Infinity);
         if (note !== Infinity && (!low || note < low.lowest)) low = { tunings: [...staff.stringTuning.tunings], lowest: note };
     }
     return low;
@@ -535,17 +535,14 @@ function ringsOn(staff, bar) {
 }
 
 /**
- * Which written bars are played shifted: those that go below the guitar's reach; any bar a note is tied into or out of
- * a shifted one, since a ringing note cannot change pitch; and a single bar between two shifted ones, so a riff that
- * needs it every other bar does not flip back and forth. A foot is slower than the rig: with `lengths` (ms per bar) any
- * gap too short to leave the pedal for is held, and notes left ringing over a bar line count as tied.
+ * Which written bars are played shifted: those that need it; any bar a note is tied or left ringing into or out of a
+ * shifted one, since a sounding note cannot change pitch; and the gaps between two shifted ones that are not worth
+ * leaving the shift for (holdThroughGaps). `lengths` is in ms per bar, and `keeps` says whether a bar plays much the
+ * same shifted.
  */
-function barsToShift(staves, count, needs, lengths = null) {
-    const needed = Array.from({ length: count }, (_, bar) => needs(bar));
+function barsToShift(staves, needed, lengths, keeps) {
+    const count = needed.length;
     const shift = [...needed];
-    for (let bar = 1; !lengths && bar + 1 < count; bar++) {
-        if (!needed[bar] && needed[bar - 1] && needed[bar + 1]) shift[bar] = true;
-    }
     const barOf = new Map(), ties = [];
     for (const { staff } of staves) {
         staff.bars.forEach((bar, i) => forEachNote(staff, (beat, notes) => {
@@ -556,10 +553,10 @@ function barsToShift(staves, count, needs, lengths = null) {
         }, [bar]));
     }
     const rings = [];
-    for (let bar = 0; lengths && bar + 1 < count; bar++) if (staves.some(({ staff }) => ringsOn(staff, bar))) rings.push(bar);
+    for (let bar = 0; bar + 1 < count; bar++) if (staves.some(({ staff }) => ringsOn(staff, bar))) rings.push(bar);
     for (let spread = true; spread;) {
         spread = false;
-        if (lengths) holdThroughGaps(shift, lengths);
+        holdThroughGaps(shift, lengths, keeps);
         for (const bar of rings) {
             if (shift[bar] === shift[bar + 1]) continue;
             shift[bar] = shift[bar + 1] = true;
@@ -575,15 +572,36 @@ function barsToShift(staves, count, needs, lengths = null) {
     return shift;
 }
 
-const SHORTEST_GAP = 2000; // ms off the pedal that are worth the two presses
+const SHORTEST_GAP = 2000; // ms out of the shift that are worth changing twice for
+const LONGEST_HOLD = 8000; // ms it is held between two low parts when leaving it gains nothing
 
-function holdThroughGaps(shift, lengths) {
+function holdThroughGaps(shift, lengths, keeps) {
     let last = -1; // the last bar shifted
     shift.forEach((on, bar) => {
         if (!on) return;
-        if (last >= 0 && lengths.slice(last + 1, bar).reduce((a, b) => a + b, 0) <= SHORTEST_GAP) shift.fill(true, last + 1, bar);
+        if (last >= 0 && bar > last + 1) {
+            const gap = lengths.slice(last + 1, bar).reduce((a, b) => a + b, 0);
+            const free = () => lengths.slice(last + 1, bar).every((_, i) => keeps(last + 1 + i));
+            if (gap <= SHORTEST_GAP || (gap <= LONGEST_HOLD && free())) shift.fill(true, last + 1, bar);
+        }
         last = bar;
     });
+}
+
+const SAME_HAND = 2; // frets a note may move and still be played much as written
+
+/** Whether every note of a bar stays on its string, counted from the lowest, and near its fret on a guitar tuned to `midi`. */
+function keepsPlace(staff, bar, midi) {
+    const tab = staff.stringTuning.tunings;
+    let keeps = true;
+    forEachNote(staff, (beat, notes) => {
+        for (const n of notes) {
+            if (!isStringedNote(n) || n.string < 1 || n.string > tab.length) continue;
+            const fret = tab[tab.length - n.string] + n.fret + (staff.capo || 0) - midi[midi.length - n.string];
+            keeps &&= fret >= 0 && fret <= MAX_FRET && Math.abs(fret - n.fret) <= SAME_HAND;
+        }
+    }, staff.bars.slice(bar, bar + 1));
+    return keeps;
 }
 
 /**
@@ -602,31 +620,39 @@ const pitchedStaves = (score, instrumentMode, shown) => getPitchedStaves(score, 
 const barCount = (staves) => Math.max(0, ...staves.map(({ staff }) => staff.bars.length));
 
 /**
- * "Shift only where needed": the sound keeps the guitar's common shift, and only the passages that go below what it can
- * reach are shifted down to the tab's tuning.
+ * Shifts only the passages that need it, for NAM Rig and a pitch pedal alike: the guitar sounds `common` semitones off
+ * its tuning, and `down` in the bars with notes that are `tooLow` without it and that it brings into reach. Null when
+ * there are none.
  */
+function adaptWhereNeeded(score, staves, guitar, { common, down, tooLow }) {
+    const heard = guitarStaves(staves);
+    const shifted = guitar.midi.map((open) => open + down);
+    const bottom = Math.min(...shifted);
+    const count = barCount(staves);
+    const needed = Array.from({ length: count }, (_, bar) => heard.some(({ staff }) => pitchesOf(staff, bar, bar).some((pitch) => pitch >= bottom && tooLow(pitch))));
+    if (!needed.includes(true)) return null;
+    const keeps = (bar) => heard.every(({ staff }) => keepsPlace(staff, bar, shifted));
+    return adaptByBars(staves, guitar, barsToShift(heard, needed, barLengths(score, count), keeps), common, down);
+}
+
+/** "Shift only where needed": the sound keeps the guitar's common shift, and goes down to the tab's tuning for the low passages. */
 function adaptForRig(score, guitar, instrumentMode, low) {
-    const staves = pitchedStaves(score, instrumentMode);
     const common = soundFit(guitar.midi, low.tunings, Infinity).semitones;
     const down = soundFit(guitar.midi, low.tunings, low.lowest).semitones;
-    const needed = barsToShift(staves, barCount(staves), (bar) => soundFit(guitar.midi, low.tunings, lowestOfScore(score, instrumentMode, bar, bar)?.lowest ?? Infinity).refinger);
-    return { ...adaptByBars(staves, guitar, needed, common, down), from: low.tunings, soundShift: common, retune: [], refingered: true };
+    const tooLow = (pitch) => soundFit(guitar.midi, low.tunings, pitch).refinger;
+    const summary = adaptWhereNeeded(score, pitchedStaves(score, instrumentMode), guitar, { common, down, tooLow });
+    return summary && { ...summary, from: low.tunings, soundShift: common, retune: [], refingered: true };
 }
 
 /**
- * "Shift Frets" with a pitch pedal: the guitar stays in its tuning, and the player presses the pedal for the bars with
- * notes that only it brings into reach. Only the tracks shown count: another guitar's low riff is not this player's to
- * press for, and it stays as written. Null when the pedal reaches nothing the guitar does not.
+ * "Shift Frets" with a pitch pedal: the guitar stays in its tuning, and the player presses the pedal for the low
+ * passages. Only the tracks shown count: another guitar's low riff is not this player's to press for, and it stays as
+ * written.
  */
 function adaptForPedal(score, guitar, instrumentMode, low, down, shown) {
-    const staves = pitchedStaves(score, instrumentMode, shown);
-    const bottom = Math.min(...guitar.midi);
-    const heard = guitarStaves(staves);
-    const reached = (bar) => heard.some(({ staff }) => pitchesOf(staff, bar, bar).some((pitch) => pitch < bottom && pitch >= bottom + down));
-    const count = barCount(staves);
-    const needed = barsToShift(heard, count, reached, barLengths(score, count));
-    if (!needed.includes(true)) return null;
-    return { ...adaptByBars(staves, guitar, needed, 0, down), from: low.tunings, pedal: down };
+    const open = Math.min(...guitar.midi);
+    const summary = adaptWhereNeeded(score, pitchedStaves(score, instrumentMode, shown), guitar, { common: 0, down, tooLow: (pitch) => pitch < open });
+    return summary && { ...summary, from: low.tunings, pedal: down };
 }
 
 /** Writes each bar for the guitar `common` semitones off its tuning, or `down` where needed. Bars whose strings it has are left as written. */
@@ -698,7 +724,8 @@ export function applyScoreAdaptation(score, pref, instrumentMode = getInstrument
         const fit = soundFit(tuning.midi, low.tunings, low.lowest);
         sound = { soundShift: fit.semitones, retune: fit.retune, refingered: fit.refinger };
         if (!fit.refinger) return { notes: 0, remapped: 0, unplayable: 0, harmonics: 0, capo: 0, from: low.tunings, to: low.tunings, ...sound };
-        if (pref.sections) return adaptForRig(score, tuning, instrumentMode, low);
+        const byBar = pref.sections && adaptForRig(score, tuning, instrumentMode, low);
+        if (byBar) return byBar;
         // Refinger for the guitar as it will sound
         tuning = { shortName: `${tuning.shortName}, down ${-fit.semitones}`, midi: tuning.midi.map((m) => m + fit.semitones) };
         pref = { ...pref, method: 'shift' };
@@ -707,7 +734,7 @@ export function applyScoreAdaptation(score, pref, instrumentMode = getInstrument
     // What to set a pitch pedal to, when the tab goes below the guitar
     let pedalFor = null;
     if (pref.method === 'shift') {
-        const low = lowestOfScore(score, instrumentMode, 0, Infinity, shown);
+        const low = lowestOfScore(score, instrumentMode, shown);
         const bottom = Math.min(...tuning.midi);
         if (low && low.lowest < bottom) {
             const semitones = soundFit(tuning.midi, low.tunings, low.lowest).semitones;
