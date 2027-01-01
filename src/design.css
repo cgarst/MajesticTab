@@ -6945,8 +6945,6 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 .guitar-rig-text span { font-size: 13px; color: var(--ink2); overflow-wrap: anywhere; }
 .adapt-sections { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; color: var(--ink); }
 .adapt-sections[hidden] { display: none; }
-#adaptPedalRow label { white-space: nowrap; }
-#adaptPedalRow .form-select { width: auto; min-width: 128px; min-height: 44px; }
 span.rig-mark { pointer-events: none; }
 
 /* Settings, Library folder: the libraries to switch between (libraryPlaceUi.js). Rows, the open one a tone step up */

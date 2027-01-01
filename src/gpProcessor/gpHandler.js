@@ -25,7 +25,7 @@ import { addRecentOpened } from '../libraryStore.js';
 import {
     applyScoreAdaptation,
     getTabAdaptPref,
-    pedalOf,
+    usesPedal,
     setTabAdaptPref,
     getMyInstrument,
     setMyInstrument,
@@ -74,7 +74,7 @@ export const gpState = {
 
 /** The View controls and the scroll listener of a closed score let go of it, so it is not in memory while the next one loads. */
 function releaseScoreControls() {
-    for (const id of ['synthShowAllTracksBtn', 'tabTrackColorSwitch', 'adaptEnableSwitch', 'adaptTuningSelect', 'adaptCapoSelect', 'adaptPedalSelect', 'adaptSections']) {
+    for (const id of ['synthShowAllTracksBtn', 'tabTrackColorSwitch', 'adaptEnableSwitch', 'adaptTuningSelect', 'adaptCapoSelect', 'adaptPedal', 'adaptSections']) {
         const control = document.getElementById(id);
         if (control) control.onclick = control.onchange = null;
     }
@@ -736,7 +736,7 @@ export function applyGpTrackSelection(visibleTrackIndices) {
 
     // A pitch pedal is pressed for the tracks on screen, so the frets follow which those are
     const fit = getTabAdaptPref(gpState.currentFile);
-    if (pedalOf(fit)) {
+    if (usesPedal(fit)) {
         const mode = getInstrumentMode();
         const refolded = (summary) => Boolean(summary?.unplayable || summary?.dropped);
         const before = refolded(api.score._adaptSummary);
@@ -1242,9 +1242,9 @@ function describeAdaptation(summary, pref) {
         return fromName ? `Transposed from ${fromName} to ${toName} · frets unchanged, pitch changes` : `Transposed to ${toName} · frets unchanged, pitch changes`;
     }
     parts.push(pref.method === 'capo' ? `Capo ${summary.capo}` : 'Frets shifted to ' + (tuning?.shortName || 'your tuning'));
-    if (summary.pedal) parts.push(`Press the pedal (${signed(summary.pedal)}) in bars ${bars}`);
+    if (summary.pedal) parts.push(`Set your pitch pedal to ${signed(summary.pedal)}`, `Press it in bars ${bars}`);
     const wanted = summary.pedalFor;
-    if (wanted && wanted.semitones < (summary.pedal || 0)) parts.push(`A pitch pedal set ${signed(wanted.semitones)} reaches ${wanted.all ? 'every' : 'the most'} low note${wanted.all ? '' : 's'}`);
+    if (wanted && !summary.pedal) parts.push(`A pitch pedal set ${signed(wanted.semitones)} reaches ${wanted.all ? 'every' : 'the most'} low note${wanted.all ? '' : 's'}`);
     if (summary.remapped) parts.push(`${summary.remapped} note${summary.remapped === 1 ? '' : 's'} moved to another string`);
     if (summary.dropped) parts.push(`${summary.dropped} left out of chords`);
     if (summary.unplayable) parts.push(`${summary.unplayable} out of range${tuning && !wanted ? ' (try a lower tuning)' : ''}`);
@@ -1287,10 +1287,8 @@ export function syncGpAdaptUI(score) {
     document.querySelectorAll('input[name="adaptMethodRadio"]').forEach(r => { r.checked = r.value === mine.method; });
     document.getElementById('adaptCapoRow').style.display = mine.method === 'capo' ? 'flex' : 'none';
     // A pedal is for a tab that goes below the guitar
-    const pedalSelect = document.getElementById('adaptPedalSelect');
-    pedalSelect.innerHTML = ['None', ...Array.from({ length: 12 }, (_, i) => `Down ${i + 1}`)]
-        .map((name, n) => `<option value="${-n}" ${-n === (mine.pedal || 0) ? 'selected' : ''}>${name}</option>`)
-        .join('');
+    const pedalBox = document.getElementById('adaptPedal');
+    pedalBox.checked = Boolean(mine.pedal);
     document.getElementById('adaptPedalRow').hidden = !(enabled && mine.method === 'shift' && score._adaptSummary?.pedalFor);
     summaryEl.textContent = enabled ? describeAdaptation(score._adaptSummary, mine) : '';
     // Only a tab with strings the guitar lacks has anything to shift by section
@@ -1307,14 +1305,14 @@ export function syncGpAdaptUI(score) {
             tuningName: select.value,
             method: document.querySelector('input[name="adaptMethodRadio"]:checked')?.value || 'shift',
             capo: capoVal === 'auto' ? 'auto' : parseInt(capoVal, 10),
-            ...(Number(pedalSelect.value) && { pedal: Number(pedalSelect.value) }),
+            ...(pedalBox.checked && { pedal: true }),
             ...(sectionsBox.checked && { sections: true })
         };
     };
     toggle.onchange = () => applyGpTabAdaptation(toggle.checked ? read() : null);
     select.onchange = () => applyGpTabAdaptation(read());
     capoSelect.onchange = () => applyGpTabAdaptation(read());
-    pedalSelect.onchange = () => applyGpTabAdaptation(read());
+    pedalBox.onchange = () => applyGpTabAdaptation(read());
     sectionsBox.onchange = () => applyGpTabAdaptation(read());
     document.querySelectorAll('input[name="adaptMethodRadio"]').forEach(r => {
         r.onchange = () => { if (r.checked) applyGpTabAdaptation(read()); };

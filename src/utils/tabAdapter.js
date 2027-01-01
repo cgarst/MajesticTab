@@ -104,13 +104,13 @@ export function setTabAdaptPref(file, pref) {
 /** Whether two fits (null: as written) come to the same: what a method does not use makes no difference. */
 export function sameFit(a, b) {
     if (!a || !b) return !a && !b;
-    const own = { capo: (fit) => fit.capo, shift: pedalOf, sound: (fit) => Boolean(fit.sections) }[a.method];
+    const own = { capo: (fit) => fit.capo, shift: usesPedal, sound: (fit) => Boolean(fit.sections) }[a.method];
     return a.tuningName === b.tuningName && a.method === b.method && (!own || own(a) === own(b));
 }
 
-/** The pitch pedal "Shift Frets" counts on, in semitones (-12 to -1), or 0 for none. */
-export function pedalOf(pref) {
-    return pref?.method === 'shift' && Number.isInteger(pref.pedal) && pref.pedal < 0 && pref.pedal >= -12 ? pref.pedal : 0;
+/** Whether "Shift Frets" counts on a pitch pedal. What to set it to is worked out from the tab, never chosen. */
+export function usesPedal(pref) {
+    return pref?.method === 'shift' && Boolean(pref.pedal);
 }
 
 function forEachNote(staff, fn, bars = staff.bars) {
@@ -683,7 +683,7 @@ export function applyScoreAdaptation(score, pref, instrumentMode = getInstrument
         pref = { ...pref, method: 'shift' };
     }
 
-    // What a pitch pedal would have to be set to, when the tab goes below the guitar
+    // What to set a pitch pedal to, when the tab goes below the guitar
     let pedalFor = null;
     if (pref.method === 'shift') {
         const low = lowestOfScore(score, instrumentMode, 0, Infinity, shown);
@@ -693,7 +693,7 @@ export function applyScoreAdaptation(score, pref, instrumentMode = getInstrument
             // A tab whose top strings match can come out with a shift that stops short of its lowest note
             const reach = Math.max(-12, Math.min(semitones, low.lowest - bottom));
             pedalFor = { semitones: reach, all: low.lowest >= bottom + reach };
-            const summary = pedalOf(pref) && adaptForPedal(score, tuning, instrumentMode, low, pedalOf(pref), shown);
+            const summary = usesPedal(pref) && adaptForPedal(score, tuning, instrumentMode, low, reach, shown);
             if (summary) return { ...summary, pedalFor };
         }
     }
