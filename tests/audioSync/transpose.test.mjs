@@ -125,3 +125,52 @@ test('only Transpose reports a shift for the recording', () => {
     assert.equal(fit('transpose').transpose, -2);
     assert.equal(fit('shift').transpose, undefined);
 });
+
+const STANDARD = [64, 59, 55, 50, 45, 40];
+const SEVEN = [...STANDARD, 35];
+/** A score of `[tuning, notes as [string from the lowest, fret], program]`, one note to a beat. */
+function band(...parts) {
+    const tracks = parts.map(([tunings, notes, program = 29], i) => {
+        const staff = { capo: 0, transpositionPitch: 0, stringTuning: { tunings: [...tunings], name: '', finish() {} } };
+        const made = notes.map(([string, fret]) => ({
+            string, fret, isStringed: true,
+            get pitch() { const t = staff.stringTuning.tunings; return t[t.length - this.string] + this.fret; },
+        }));
+        staff.bars = [{ voices: [{ beats: made.map((n, b) => ({ playbackStart: b * 960, notes: [n] })) }] }];
+        return { name: `Guitar ${i}`, staves: [staff], playbackInfo: { program }, made };
+    });
+    return { tempo: 120, masterBars: [{ calculateDuration: () => 3840 }], tracks };
+}
+const transpose = (score, tuningName = 'E Standard') => applyScoreAdaptation(score, { enabled: true, tuningName, method: 'transpose' }, 'guitar');
+const heard = (track) => track.made.map((n) => n.pitch);
+
+test('a 7-string tab that uses its low string goes up to a 6-string, every note by the same interval', () => {
+    const score = band([SEVEN, [[1, 0], [1, 3], [2, 2], [4, 5], [6, 2], [7, 3]]], [STANDARD, [[1, 3], [6, 0]]]);
+    const before = score.tracks.map(heard);
+    const sum = transpose(score);
+    assert.equal(sum.transpose, 5);
+    assert.equal(sum.unplayable, 0);
+    score.tracks.forEach((t, i) => assert.deepEqual(heard(t), before[i].map((p) => p + 5)));
+    // The low strings keep their frets
+    assert.deepEqual(score.tracks[0].made.slice(0, 4).map((n) => [n.string, n.fret]), [[1, 0], [1, 3], [2, 2], [4, 5]]);
+});
+
+test('a 7-string tab that stays within the guitar keeps its pitch', () => {
+    const score = band([SEVEN, [[1, 7], [2, 0], [7, 3]]]);
+    const before = heard(score.tracks[0]);
+    assert.equal(transpose(score).transpose, 0);
+    assert.deepEqual(heard(score.tracks[0]), before);
+});
+
+test('a synth track with an odd tuning does not set the interval, and follows it', () => {
+    const odd = [76, 71, 67, 62, 57, 52];
+    const still = band([STANDARD, [[1, 0], [3, 2]]], [odd, [[3, 2]], 95]);
+    const before = still.tracks.map(heard);
+    assert.equal(transpose(still).transpose, 0);
+    assert.deepEqual(still.tracks.map(heard), before);
+    const down = band([STANDARD, [[1, 0], [3, 2]]], [odd, [[3, 2]], 95]);
+    assert.equal(transpose(down, 'D Standard').transpose, -2);
+    assert.deepEqual(heard(down.tracks[0]), before[0].map((p) => p - 2));
+    assert.deepEqual(down.tracks[0].made.map((n) => n.fret), [0, 2]);
+    assert.deepEqual(heard(down.tracks[1]), before[1].map((p) => p - 2));
+});

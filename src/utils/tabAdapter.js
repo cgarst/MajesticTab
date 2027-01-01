@@ -306,6 +306,27 @@ function pickTransposeSemitones(tab, player, shift) {
     return best;
 }
 
+/**
+ * How far Transpose moves the song: one interval for every part, read from the guitars only (a synth track can carry any
+ * tuning). A tab that goes below the guitar is matched from the lowest string, so its low part keeps its frets and the
+ * song goes up; otherwise the strings are lined up as they fit best.
+ */
+function transposeInterval(score, instrumentMode, player) {
+    const low = lowestOfScore(score, instrumentMode);
+    if (low && low.lowest < Math.min(...player)) return pickTransposeSemitones(low.tunings, player, player.length - low.tunings.length);
+    const main = guitarStaves(getPitchedStaves(score, instrumentMode)).find(({ staff }) => staff.stringTuning.tunings?.length);
+    if (!main) return 0;
+    const tab = main.staff.stringTuning.tunings;
+    return pickTransposeSemitones(tab, player, pickAlignment(tab, player, []));
+}
+
+/** The string offset at which a retune moves this tab by `semitones` with every fret kept, or null when there is none. */
+function retuneOffset(tab, player, semitones) {
+    if (tab.length > player.length) return null;
+    const offsets = [pickAlignment(tab, player, []), player.length - tab.length];
+    return offsets.find((k) => pickTransposeSemitones(tab, player, k) === semitones) ?? null;
+}
+
 /** Moves every non-percussion staff the retune did not touch by the same interval, so the band stays in key. */
 function transposeRemainingStaves(score, adaptedStaves, semitones) {
     if (!semitones) return;
@@ -320,9 +341,10 @@ function transposeRemainingStaves(score, adaptedStaves, semitones) {
     }
 }
 
-function adaptStaff(track, staff, pref, tuning, bars = staff.bars) {
+/** `semitones` is Transpose's interval: the staff is retuned by it, or placed by pitch that far from where it was. */
+function adaptStaff(track, staff, pref, tuning, bars = staff.bars, semitones = 0) {
     const orig = staff._adaptOrig;
-    const tab = orig.tunings;
+    const tab = orig.tunings.map((open) => open + semitones);
     const player = tuning.midi;
     const n = tab.length;
     const m = player.length;
@@ -338,10 +360,9 @@ function adaptStaff(track, staff, pref, tuning, bars = staff.bars) {
         }
     }, bars);
 
-    if (pref.method === 'transpose') {
+    const shift = pref.method === 'transpose' ? retuneOffset(orig.tunings, player, semitones) : null;
+    if (shift !== null) {
         // Same strings and frets, new tuning: every note sounds lower (or higher) by the tuning difference
-        const shift = pickAlignment(tab, player, []);
-        const semitones = pickTransposeSemitones(tab, player, shift);
         let moved = 0;
         forEachNote(staff, (beat, notes) => {
             for (const note of notes) {
@@ -357,7 +378,7 @@ function adaptStaff(track, staff, pref, tuning, bars = staff.bars) {
         staff.stringTuning.name = tuning.shortName;
         if (typeof staff.stringTuning.finish === 'function') staff.stringTuning.finish();
         if (Array.isArray(track.tuning)) track.tuning = [...player];
-        return { notes: moved, remapped: 0, unplayable: 0, harmonics: 0, capo: orig.capo, from: tab, to: player, semitones };
+        return { notes: moved, remapped: 0, unplayable: 0, harmonics: 0, capo: orig.capo, from: orig.tunings, to: player };
     }
 
     let capo = 0;
@@ -436,7 +457,7 @@ function adaptStaff(track, staff, pref, tuning, bars = staff.bars) {
     staff.capo = capo;
     if (Array.isArray(track.tuning)) track.tuning = [...player];
 
-    return { ...summary, dropped: droppedNotes.size, capo, from: tab, to: player };
+    return { ...summary, dropped: droppedNotes.size, capo, from: orig.tunings, to: player, placed: true };
 }
 
 /**
@@ -700,7 +721,8 @@ export function applyScoreAdaptation(score, pref, instrumentMode = getInstrument
 
     const total = { notes: 0, remapped: 0, unplayable: 0, harmonics: 0, dropped: 0, capo: 0, from: null, to: tuning.midi, ...(pedalFor && { pedalFor }) };
     let adapted = false;
-    let semitones = 0;
+    const semitones = pref.method === 'transpose' ? transposeInterval(score, instrumentMode, tuning.midi) : 0;
+    let placed = false;
     const adaptedStaves = new Set();
     for (const { track, staff } of getPitchedStaves(score, instrumentMode)) {
         const tunings = Array.isArray(staff.stringTuning.tunings) ? [...staff.stringTuning.tunings] : [];
@@ -711,7 +733,7 @@ export function applyScoreAdaptation(score, pref, instrumentMode = getInstrument
                 if (isStringedNote(note)) note._adaptOrig = { string: note.string, fret: note.fret, style: note.style };
             }
         });
-        const result = adaptStaff(track, staff, pref, tuning);
+        const result = adaptStaff(track, staff, pref, tuning, staff.bars, semitones);
         total.notes += result.notes;
         total.remapped += result.remapped;
         total.unplayable += result.unplayable;
@@ -719,10 +741,10 @@ export function applyScoreAdaptation(score, pref, instrumentMode = getInstrument
         total.dropped += result.dropped || 0;
         total.capo = Math.max(total.capo, result.capo);
         total.from = total.from || result.from;
-        if (!semitones && result.semitones) semitones = result.semitones;
+        placed ||= Boolean(result.placed);
         adaptedStaves.add(staff);
         adapted = true;
     }
     if (adapted && pref.method === 'transpose') transposeRemainingStaves(score, adaptedStaves, semitones);
-    return adapted ? { ...total, ...sound, ...(pref.method === 'transpose' && { transpose: semitones }) } : null;
+    return adapted ? { ...total, ...sound, ...(pref.method === 'transpose' && { transpose: semitones, placed }) } : null;
 }

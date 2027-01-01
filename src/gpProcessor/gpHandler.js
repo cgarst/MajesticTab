@@ -1239,7 +1239,12 @@ function describeAdaptation(summary, pref) {
     if (fromName) parts.push(`Adapted from ${fromName}`);
     if (pref.method === 'transpose') {
         const toName = tuning?.shortName || 'your tuning';
-        return fromName ? `Transposed from ${fromName} to ${toName} · frets unchanged, pitch changes` : `Transposed to ${toName} · frets unchanged, pitch changes`;
+        parts[0] = `Transposed ${summary.transpose ? `${signed(summary.transpose)} ` : ''}${fromName ? `from ${fromName} ` : ''}to ${toName}`;
+        parts.push(summary.placed ? 'some frets change' : 'frets unchanged');
+        if (!summary.transpose) parts.push('same pitch');
+        if (summary.dropped) parts.push(`${summary.dropped} left out of chords`);
+        if (summary.unplayable) parts.push(`${summary.unplayable} out of range`);
+        return parts.join(' · ');
     }
     parts.push(pref.method === 'capo' ? `Capo ${summary.capo}` : 'Frets shifted to ' + (tuning?.shortName || 'your tuning'));
     if (summary.pedal) parts.push(`Set your pitch pedal to ${signed(summary.pedal)}`, `Press it in bars ${bars}`);
