@@ -53,6 +53,9 @@ test('added strings are the named tuning where they make one, and have a place o
     assert.deepEqual(seven(midi('D Standard')), { ...SEVEN, notes: 'A D G C F A D' });
     assert.deepEqual(seven(midi('E Standard'), midi('D Standard')), { ...SEVEN, notes: '' });
     assert.deepEqual(seven(midi('8-String Standard')), AS_WRITTEN);
+    // A song with a 7-string part is 7 strings as written, whatever its other parts have
+    assert.deepEqual(seven(midi('7-String Standard'), midi('D Standard')), AS_WRITTEN);
+    assert.deepEqual(resolveChoice(scoreOf([midi('7-String Standard'), midi('D Standard')]), { pref: null, count: '8' }, 'guitar').count, '8');
     assert.deepEqual(resolveChoice(scoreOf([midi('E Standard')], undefined, 2), SEVEN, 'guitar').count, '7'); // keeps the tab's capo
     const bass = { ...scoreOf([midi('Bass Standard')]) };
     bass.tracks[0].playbackInfo.program = 33;

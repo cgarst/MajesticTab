@@ -105,8 +105,9 @@ export function getGuitarChoice(file, instrumentMode = getInstrumentMode()) {
 export const getTabAdaptPref = (file) => getGuitarChoice(file).pref;
 
 /**
- * A choice as it comes out for this score. Added strings that make a tuning with a name are that tuning, and a count no
- * part falls short of adds nothing. `notes`: the strings it makes, when every part comes out the same.
+ * A choice as it comes out for this score. Added strings that make a tuning with a name are that tuning. Otherwise a
+ * count that some part already has is the tab as written, even where another part has fewer strings. `notes`: the
+ * strings it makes, when every part comes out the same.
  */
 export function resolveChoice(score, choice, instrumentMode = getInstrumentMode()) {
     if (choice.pref || choice.count === 'native') return choice;
@@ -117,7 +118,9 @@ export function resolveChoice(score, choice, instrumentMode = getInstrumentMode(
     const shown = parts.map(({ strings }) => [...strings, ...computeExtraLowStringTunings(strings, count - strings.length, instrumentMode === 'bass')]);
     const same = shown.every((strings) => strings.join() === shown[0].join());
     const named = same && parts.every(({ capo }) => !capo) && tuningsForMode(instrumentMode).find((t) => t.midi.join() === shown[0].join());
-    return named ? { pref: plainFit(named.shortName), count: 'native' } : { ...choice, notes: same ? tuningNotes(shown[0]) : '' };
+    if (named) return { pref: plainFit(named.shortName), count: 'native' };
+    if (parts.some(({ strings }) => strings.length >= count)) return { pref: null, count: 'native' };
+    return { ...choice, notes: same ? tuningNotes(shown[0]) : '' };
 }
 
 /** Saves the choice with the song on this device. One that comes to the same as Settings is no choice, so the song follows it again. */
