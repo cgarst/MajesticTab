@@ -74,7 +74,7 @@ MajesticTab organizes your tabs by artist, album, and song.
 
 ### Fit a tab to your guitar
 
-Show a Guitar Pro tab on 6, 7, or 8 strings, or rewrite the frets to suit your tuning or capo. Every note keeps its pitch. You can also transpose the song. Changes apply to the open song and reset when you close it. You can also save them for that song or as your default guitar preference.
+Show a Guitar Pro tab on 6, 7, or 8 strings, or rewrite the frets to suit your tuning or capo. Every note keeps its pitch. You can also transpose the song. Your choices are saved with the song on your device.
 
 ![The Guitar panel showing the strings a tab is written for, 7 and 8 string options, and a rewrite for your own tuning](docs/img/app/guitar.webp)
 
