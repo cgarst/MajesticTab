@@ -1,9 +1,12 @@
 // tabAdapter.js
 // Re-fingers a tab written for one tuning so it can be played on another instrument tuning
 // (optionally with a capo) while every note keeps its sounding pitch.
-// Three layers, strongest first: a temporary choice for the open song (the Guitar panel; resets when the song closes),
-// a fit you saved for this song on purpose ("Save for this song"), and your usual guitar (Settings, Defaults).
-import { KNOWN_TUNINGS, getActiveInstrumentTracks, isTrackPercussion, getInstrumentMode } from './tuningUtils.js';
+// A choice made in the Guitar panel is saved with the song; a song without one follows Settings, Default tuning.
+import {
+    KNOWN_TUNINGS, getActiveInstrumentTracks, isTrackPercussion, getInstrumentMode, tuningsForMode, tuningNotes, writtenTunings,
+    computeExtraLowStringTunings, getDefaultTuning, getDefaultGpStringCount,
+    getTabStringCountPreference, setTabStringCountPreference, clearTabStringCountPreference
+} from './tuningUtils.js';
 import { getTabStorageId } from './sessionOverrides.js';
 import { planFingering } from './fingeringPlanner.js';
 
@@ -12,10 +15,7 @@ const MAX_CAPO = 9;
 const MISSING_STRING_PENALTY = 12;
 const MY_INSTRUMENT_KEY = 'majestictab_my_instrument';
 
-export function getAdaptTuningOptions(instrumentMode = getInstrumentMode()) {
-    const wantBass = instrumentMode === 'bass';
-    return KNOWN_TUNINGS.filter(t => /\bbass\b/i.test(t.name) === wantBass);
-}
+export const getAdaptTuningOptions = tuningsForMode;
 
 export function findAdaptTuning(shortName) {
     return KNOWN_TUNINGS.find(t => t.shortName === shortName) || null;
@@ -46,16 +46,12 @@ export function setMyInstrument({ tuningName, method, capo, useCapo }) {
     }
 }
 
-const USUAL_GUITAR_KEY = 'majestictab_usual_guitar';
+const plainFit = (tuningName) => ({ enabled: true, tuningName, method: 'shift', capo: 'auto' });
 
-/** Your usual guitar for new songs, or null when songs open as written. */
-export function getUsualGuitar() {
-    try {
-        const raw = localStorage.getItem(USUAL_GUITAR_KEY);
-        const pref = raw ? readFit(JSON.parse(raw)) : null;
-        if (pref?.enabled && findAdaptTuning(pref.tuningName)) return pref;
-    } catch { /* fall through */ }
-    return null;
+/** The tuning every new song is fitted to (Settings, Default tuning), or null when songs open as written. */
+export function getUsualGuitar(instrumentMode = getInstrumentMode()) {
+    const tuning = findAdaptTuning(getDefaultTuning(instrumentMode));
+    return tuning ? plainFit(tuning.shortName) : null;
 }
 
 function songKey(file) {
@@ -88,24 +84,59 @@ export function setSongGuitar(file, pref) {
     }
 }
 
-/**
- * How this tab is fitted to the guitar in your hands: the fit saved for this song (null means "as written"),
- * else your usual guitar, else null.
+/*
+ * A choice in "Your tuning" is { pref, count }: a fit to a tuning, or (pref null) the tab as written, with low strings
+ * added up to `count` unless that is 'native'.
  */
-export function getTabAdaptPref(file) {
-    const saved = getSongGuitar(file);
-    if (saved !== undefined) return saved;
-    return getUsualGuitar();
+
+function defaultChoice(instrumentMode) {
+    return { pref: getUsualGuitar(instrumentMode), count: getDefaultGpStringCount(instrumentMode) };
 }
 
+/** The choice saved for this song, else the one in Settings. */
+export function getGuitarChoice(file, instrumentMode = getInstrumentMode()) {
+    const fit = getSongGuitar(file);
+    if (fit) return { pref: fit, count: 'native' };
+    const count = getTabStringCountPreference(file, instrumentMode);
+    if (fit === undefined && !count) return defaultChoice(instrumentMode);
+    return { pref: null, count: count || getDefaultGpStringCount(instrumentMode) };
+}
+
+export const getTabAdaptPref = (file) => getGuitarChoice(file).pref;
+
 /**
- * What the player chose in Guitar, saved with the song on this device. Pass null for "as written". Choosing your usual
- * guitar again is the same as no choice, so the song follows it again.
+ * A choice as it comes out for this score. Added strings that make a tuning with a name are that tuning, and a count no
+ * part falls short of adds nothing. `notes`: the strings it makes, when every part comes out the same.
  */
-export function setTabAdaptPref(file, pref) {
-    const chosen = pref && pref.enabled && findAdaptTuning(pref.tuningName) ? pref : null;
-    const usual = getUsualGuitar();
-    setSongGuitar(file, sameFit(chosen, usual) ? undefined : chosen);
+export function resolveChoice(score, choice, instrumentMode = getInstrumentMode()) {
+    if (choice.pref || choice.count === 'native') return choice;
+    const count = parseInt(choice.count, 10);
+    const parts = getPitchedStaves(score, instrumentMode).map(({ staff }) => ({ strings: writtenTunings(staff), capo: (staff._adaptOrig || staff).capo }))
+        .filter(({ strings }) => strings.length);
+    if (!parts.some(({ strings }) => strings.length < count)) return { pref: null, count: 'native' };
+    const shown = parts.map(({ strings }) => [...strings, ...computeExtraLowStringTunings(strings, count - strings.length, instrumentMode === 'bass')]);
+    const same = shown.every((strings) => strings.join() === shown[0].join());
+    const named = same && parts.every(({ capo }) => !capo) && tuningsForMode(instrumentMode).find((t) => t.midi.join() === shown[0].join());
+    return named ? { pref: plainFit(named.shortName), count: 'native' } : { ...choice, notes: same ? tuningNotes(shown[0]) : '' };
+}
+
+/** Saves the choice with the song on this device. One that comes to the same as Settings is no choice, so the song follows it again. */
+export function setGuitarChoice(file, choice, score, instrumentMode = getInstrumentMode()) {
+    if (isDefaultChoice(choice, score, instrumentMode)) { forgetGuitarChoice(file, instrumentMode); return; }
+    setSongGuitar(file, choice.pref);
+    if (choice.pref) clearTabStringCountPreference(file, instrumentMode);
+    else setTabStringCountPreference(file, choice.count, instrumentMode);
+}
+
+export function forgetGuitarChoice(file, instrumentMode = getInstrumentMode()) {
+    setSongGuitar(file, undefined);
+    clearTabStringCountPreference(file, instrumentMode);
+}
+
+/** Whether a choice comes to the same as the one in Settings for this score. */
+export function isDefaultChoice(choice, score, instrumentMode = getInstrumentMode()) {
+    const [a, b] = [choice, defaultChoice(instrumentMode)].map((c) => resolveChoice(score, c, instrumentMode));
+    return sameFit(a.pref, b.pref) && a.count === b.count;
 }
 
 /** Whether two fits (null: as written) come to the same: what a method does not use makes no difference. */
@@ -366,6 +397,14 @@ function transposeRemainingStaves(score, adaptedStaves, semitones) {
     }
 }
 
+function retune(track, staff, tuning, capo) {
+    staff.stringTuning.tunings = [...tuning.midi];
+    staff.stringTuning.name = tuning.shortName;
+    if (typeof staff.stringTuning.finish === 'function') staff.stringTuning.finish();
+    staff.capo = capo;
+    if (Array.isArray(track.tuning)) track.tuning = [...tuning.midi];
+}
+
 /** `semitones` is Transpose's interval: the staff is retuned by it, or placed by pitch that far from where it was. */
 function adaptStaff(track, staff, pref, tuning, bars = staff.bars, semitones = 0) {
     const orig = staff._adaptOrig;
@@ -412,6 +451,22 @@ function adaptStaff(track, staff, pref, tuning, bars = staff.bars, semitones = 0
     let capo = 0;
     if (usesCapo(pref)) {
         capo = Number.isInteger(pref.capo) ? Math.min(MAX_CAPO, Math.max(0, pref.capo)) : advice?.fret || 0;
+    }
+
+    // A guitar that has every string the tab plays keeps the tab's frets
+    const over = pitches.length ? player.findIndex((n) => n + capo === open[pitches[0].i]) - pitches[0].i : NaN;
+    if (over > -n && pitches.every(({ i }) => player[i + over] + capo === open[i])) {
+        forEachNote(staff, (beat, notes) => {
+            for (const note of notes) {
+                const o = note._adaptOrig;
+                if (!o || !isStringedNote(note) || o.string < 1 || o.string > n) continue;
+                const j = n - o.string + over;
+                note.string = m - j;
+                note._adaptNew = { j, fret: o.fret + capo };
+            }
+        }, bars);
+        retune(track, staff, tuning, capo);
+        return { notes: pitches.length, remapped: 0, unplayable: 0, harmonics: 0, dropped: 0, capo, advice, from: orig.tunings, to: player, placed: true };
     }
     const k = pickAlignment(capo ? open : tab, player.map((n) => n + capo), pitches);
 
@@ -479,11 +534,7 @@ function adaptStaff(track, staff, pref, tuning, bars = staff.bars, semitones = 0
         }
     }
 
-    staff.stringTuning.tunings = [...player];
-    staff.stringTuning.name = tuning.shortName;
-    if (typeof staff.stringTuning.finish === 'function') staff.stringTuning.finish();
-    staff.capo = capo;
-    if (Array.isArray(track.tuning)) track.tuning = [...player];
+    retune(track, staff, tuning, capo);
 
     return { ...summary, dropped: droppedNotes.size, capo, advice, from: orig.tunings, to: player, placed: true };
 }

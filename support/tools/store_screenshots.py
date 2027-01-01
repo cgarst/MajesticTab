@@ -364,7 +364,6 @@ def setup_guitar_fit(page):
             if page.evaluate(js):
                 return
             page.wait_for_timeout(300)
-    click(page, 'label[for="synthStringCount7"]'); page.wait_for_timeout(2500)
     page.evaluate("(() => { const s = document.querySelector('#adaptTuningSelect'); s.value = '7-String Standard'; s.dispatchEvent(new Event('change', { bubbles: true })); })()")
     page.wait_for_timeout(1500)
     click(page, 'label[for="adaptUseCapo"]'); page.wait_for_timeout(800)

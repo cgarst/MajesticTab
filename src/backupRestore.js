@@ -321,18 +321,6 @@ export function applyRestoredPreferences() {
     const instMode = localStorage.getItem('instrumentMode') || localStorage.getItem('majestictab_instrument_mode') || 'guitar';
     const instRadio = document.querySelector(`input[name="instrumentModeRadio"][value="${instMode}"]`);
     if (instRadio) instRadio.checked = true;
-
-    // String count defaults
-    const guitarDefault = localStorage.getItem('gpDefaultStringsGuitar');
-    if (guitarDefault) {
-        const radio = document.querySelector(`input[name="gpDefaultStringsGuitarRadio"][value="${guitarDefault}"]`);
-        if (radio) radio.checked = true;
-    }
-    const bassDefault = localStorage.getItem('gpDefaultStringsBass');
-    if (bassDefault) {
-        const radio = document.querySelector(`input[name="gpDefaultStringsBassRadio"][value="${bassDefault}"]`);
-        if (radio) radio.checked = true;
-    }
 }
 
 /**

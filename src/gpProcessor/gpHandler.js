@@ -12,11 +12,7 @@ import { showLoadingCard, setLoadingProgress, setLoadingIdentity, hideLoadingCar
 import {
     extractScoreMetadata,
     applyScoreStringCount,
-    getEffectiveGpStringCount,
-    getDefaultGpStringCount,
-    setTabStringCountPreference,
-    clearTabStringCountPreference,
-    getScoreMaxStringsForMode,
+    shownStringCounts,
     getInstrumentMode,
     formatTuningFromMidi,
     getTuningInfo
@@ -24,12 +20,12 @@ import {
 import { addRecentOpened } from '../libraryStore.js';
 import {
     applyScoreAdaptation,
-    getTabAdaptPref,
-    setTabAdaptPref,
+    getGuitarChoice,
+    setGuitarChoice,
+    forgetGuitarChoice,
+    resolveChoice,
     getMyInstrument,
     setMyInstrument,
-    getUsualGuitar,
-    setSongGuitar,
     getAdaptTuningOptions,
     findAdaptTuning,
     usesCapo
@@ -66,8 +62,6 @@ export const gpState = {
         const mixerList = document.getElementById('synthMixerList');
         if (mixerSection) mixerSection.style.display = 'none';
         if (mixerList) mixerList.innerHTML = '';
-        const stringCountSection = document.getElementById('scoreOptionsStringCountSection');
-        if (stringCountSection) stringCountSection.style.display = 'none';
         releaseScoreControls();
     }
 };
@@ -191,7 +185,6 @@ export async function loadGP(file, output, pageModeRadio, continuousModeRadio, d
 
         // Populate track selection UI
         populateGpTrackSelectionUI(api);
-        syncGpStringCountUI(api.score);
         syncGpAdaptUI(api.score);
         fretboardController.onScoreLoaded(api, api.tracks);
         reapplyJamTrackView();
@@ -1012,30 +1005,15 @@ export function syncGpNotationRadios(mode = getGpNotationMode()) {
     });
 }
 
-/**
- * Switch Guitar Pro tab string count view (native, 7, 8 for guitar; native, 5, 6 for bass).
- * Remembered for the song on this device (like View); choosing the Settings default again removes it.
- */
-export function applyGpStringCount(targetCount, { remember = true } = {}) {
+/** Shows the open tab with low strings added up to `count` ('native': none) and renders it. */
+function showGpStringCount(count) {
     const instrumentMode = getInstrumentMode();
-    const safeCount = (targetCount === '7' || targetCount === '8' || targetCount === '5' || targetCount === '6') ? targetCount : 'native';
-
-    if (remember && gpState.currentFile) {
-        // Saved with the song; the Settings default is untouched. Choosing the default again is the same as no choice.
-        if (safeCount === getDefaultGpStringCount(instrumentMode)) clearTabStringCountPreference(gpState.currentFile, instrumentMode);
-        else setTabStringCountPreference(gpState.currentFile, safeCount, instrumentMode);
-        document.dispatchEvent(new CustomEvent('guitar:overrides-changed'));
-    }
-
     const api = gpState.canvases[0]?.api;
     const container = gpState.canvases[0]?.container;
     const output = document.getElementById('output');
 
-    // Sync notation menu radio controls and badge (does not touch settings menu defaults)
-    syncGpNotationStringCountRadios(safeCount);
     if (api?.score) {
-        updateGpStringCountBadge(api.score);
-        applyScoreStringCount(api.score, safeCount, instrumentMode);
+        applyScoreStringCount(api.score, count, instrumentMode);
         applyTabTrackColors(api.score, (api.tracks || []).map(t => t.index));
         fretboardController.onTrackSelectionChanged(api.tracks || (api.score.tracks ? [api.score.tracks[0]] : []));
     }
@@ -1071,94 +1049,17 @@ export function applyGpStringCount(targetCount, { remember = true } = {}) {
     api.render();
 }
 
-/**
- * Updates the string count badge in the Score Options panel
- */
-export function updateGpStringCountBadge(score) {
-    const badge = document.getElementById('scoreCurrentStringsBadge');
-    if (!badge || !score) return;
-    const nativeMax = getScoreMaxStringsForMode(score);
-    badge.textContent = `${nativeMax}-String`;
+/** Saves a choice in "Your tuning" ({ pref, count }, see tabAdapter.js) for the open tab and shows the tab that way. */
+export function applyGuitarChoice(choice) {
+    const score = gpState.canvases[0]?.api?.score;
+    if (!score) return;
+    setGuitarChoice(gpState.currentFile, choice, score);
+    if (choice.pref) setMyInstrument(choice.pref); // starting point for the picker next time
+    refitToGuitar();
 }
 
-/**
- * Synchronize the notation menu's string count radio buttons for the active tab
- */
-export function syncGpNotationStringCountRadios(count = getEffectiveGpStringCount(gpState.currentFile)) {
-    const radios = document.querySelectorAll('input[name="synthStringCountRadio"]');
-    radios.forEach(radio => {
-        if (radio.value === String(count)) {
-            radio.checked = true;
-        }
-    });
-}
-
-/**
- * Dynamically builds and updates the string count options in the Score Options panel
- */
-export function syncGpStringCountUI(score) {
-    const section = document.getElementById('scoreOptionsStringCountSection');
-    const pillsContainer = document.getElementById('scoreOptionsStringCountPills');
-    if (!section || !pillsContainer) return;
-
-    if (!score) {
-        section.style.display = 'none';
-        return;
-    }
-
-    const instrumentMode = getInstrumentMode();
-    const isBass = instrumentMode === 'bass';
-
-    updateGpStringCountBadge(score);
-
-    const options = isBass
-        ? [
-            { id: 'synthStringCountNative', value: 'native', label: 'Original' },
-            { id: 'synthStringCount5', value: '5', label: '5-String' },
-            { id: 'synthStringCount6', value: '6', label: '6-String' }
-        ]
-        : [
-            { id: 'synthStringCountNative', value: 'native', label: 'Original' },
-            { id: 'synthStringCount7', value: '7', label: '7-String' },
-            { id: 'synthStringCount8', value: '8', label: '8-String' }
-        ];
-
-    const currentCount = getEffectiveGpStringCount(gpState.currentFile, instrumentMode);
-
-    pillsContainer.innerHTML = options.map(opt => `
-        <input type="radio" class="btn-check" name="synthStringCountRadio" id="${opt.id}" value="${opt.value}" autocomplete="off" ${opt.value === currentCount ? 'checked' : ''}>
-        <label class="btn btn-sm" for="${opt.id}" style="flex: 1;">${opt.label}</label>
-    `).join('');
-
-    pillsContainer.querySelectorAll('input[name="synthStringCountRadio"]').forEach(radio => {
-        radio.addEventListener('change', () => {
-            if (radio.checked) {
-                applyGpStringCount(radio.value);
-            }
-        });
-    });
-
-    section.style.display = '';
-}
-
-
-/**
- * Opts the open tab in or out of instrument adaptation (or changes its tuning/method) and re-renders.
- * Pass null to restore the tab as written.
- */
-export function applyGpTabAdaptation(pref) {
-    if (!gpState.canvases[0]?.api?.score) return;
-    setTabAdaptPref(gpState.currentFile, pref);
-    if (pref?.enabled) {
-        setMyInstrument(pref); // starting point for the picker next time
-    }
-    refitToGuitar(pref);
-}
-
-/**
- * Re-fits the open tab to the given adaptation (null = as written) and re-renders. Saves nothing itself.
- */
-export function refitToGuitar(pref) {
+/** Shows the open tab the way its song, or Settings, has it. */
+function refitToGuitar() {
     const api = gpState.canvases[0]?.api;
     const score = api?.score;
     if (!score) return;
@@ -1180,21 +1081,21 @@ export function refitToGuitar(pref) {
         }
     }
 
+    const { pref, count } = resolveChoice(score, getGuitarChoice(gpState.currentFile, instrumentMode), instrumentMode);
     score._adaptSummary = applyScoreAdaptation(score, pref, instrumentMode);
     syncGpAdaptUI(score);
-    applyGpStringCount(getEffectiveGpStringCount(gpState.currentFile, instrumentMode), { remember: false });
+    showGpStringCount(count);
     // Transposing retunes the strings, so the synth needs its MIDI rebuilt to follow the new pitch
     if (typeof api.loadMidiForScore === 'function') api.loadMidiForScore();
     document.dispatchEvent(new CustomEvent('guitar:overrides-changed'));
 }
 
-/** Drops the fit saved for this song (strings and tuning), so it opens on your usual guitar again. */
+/** Drops the fit saved for this song (strings and tuning), so it follows Settings again. */
 export function forgetSavedGuitar() {
     const file = gpState.currentFile;
     if (!file || !gpState.canvases[0]?.api?.score) return;
-    setSongGuitar(file, undefined);
-    clearTabStringCountPreference(file, getInstrumentMode());
-    refitToGuitar(getTabAdaptPref(file));
+    forgetGuitarChoice(file);
+    refitToGuitar();
 }
 
 /** The line under the tuning controls: only what the player has to set or will hear. The score shows the rest. */
@@ -1237,8 +1138,8 @@ export function syncGpAdaptUI(score) {
     }
 
     const instrumentMode = getInstrumentMode();
-    const pref = getTabAdaptPref(gpState.currentFile);
-    const mine = pref || getUsualGuitar() || getMyInstrument();
+    const { pref, count } = resolveChoice(score, getGuitarChoice(gpState.currentFile, instrumentMode), instrumentMode);
+    const mine = pref || getMyInstrument();
     const enabled = !!pref;
 
     const controls = document.getElementById('adaptControls');
@@ -1247,8 +1148,11 @@ export function syncGpAdaptUI(score) {
     const summaryEl = document.getElementById('adaptSummary');
 
     controls.style.display = enabled ? '' : 'none';
-    // The first choice, with no value, leaves the tab in its own tuning
-    select.innerHTML = '<option value="">As written</option>' + getAdaptTuningOptions(instrumentMode)
+    // "As written" keeps the tab's own tuning. With more strings it is listed only where no tuning below comes to the same
+    const more = shownStringCounts(instrumentMode).map((n) => resolveChoice(score, { pref: null, count: n }, instrumentMode)).filter((c) => c.count !== 'native');
+    select.innerHTML = '<option value="native">As written</option>'
+        + more.map((c) => `<option value="${c.count}" ${!enabled && c.count === count ? 'selected' : ''}>As written, ${c.count} strings${c.notes ? ` (${c.notes})` : ''}</option>`).join('')
+        + getAdaptTuningOptions(instrumentMode)
         .map(t => `<option value="${t.shortName}" ${enabled && t.shortName === mine.tuningName ? 'selected' : ''}>${t.name}</option>`)
         .join('');
     capoSelect.innerHTML = ['auto', ...Array.from({ length: 9 }, (_, i) => String(i + 1))]
@@ -1272,8 +1176,9 @@ export function syncGpAdaptUI(score) {
     section.style.display = '';
 
     const read = () => {
+        if (select.value === 'native' || shownStringCounts(instrumentMode).includes(select.value)) return { pref: null, count: select.value };
         const capoVal = capoSelect.value;
-        return {
+        return { count: 'native', pref: {
             enabled: true,
             tuningName: select.value,
             method: document.querySelector('input[name="adaptMethodRadio"]:checked')?.value || 'shift',
@@ -1281,15 +1186,15 @@ export function syncGpAdaptUI(score) {
             ...(capoBox.checked && { useCapo: true }),
             ...(pedalBox.checked && { pedal: true }),
             ...(sectionsBox.checked && { sections: true })
-        };
+        } };
     };
-    select.onchange = () => applyGpTabAdaptation(select.value ? read() : null);
-    capoSelect.onchange = () => applyGpTabAdaptation(read());
+    select.onchange = () => applyGuitarChoice(read());
+    capoSelect.onchange = () => applyGuitarChoice(read());
     // A capo or a pedal, not both
-    capoBox.onchange = () => { if (capoBox.checked) pedalBox.checked = false; applyGpTabAdaptation(read()); };
-    pedalBox.onchange = () => { if (pedalBox.checked) capoBox.checked = false; applyGpTabAdaptation(read()); };
-    sectionsBox.onchange = () => applyGpTabAdaptation(read());
+    capoBox.onchange = () => { if (capoBox.checked) pedalBox.checked = false; applyGuitarChoice(read()); };
+    pedalBox.onchange = () => { if (pedalBox.checked) capoBox.checked = false; applyGuitarChoice(read()); };
+    sectionsBox.onchange = () => applyGuitarChoice(read());
     document.querySelectorAll('input[name="adaptMethodRadio"]').forEach(r => {
-        r.onchange = () => { if (r.checked) applyGpTabAdaptation(read()); };
+        r.onchange = () => { if (r.checked) applyGuitarChoice(read()); };
     });
 }

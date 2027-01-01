@@ -2,11 +2,12 @@
 // Settings as a page: a title, a section list (Data management, Player, Appearance, Reading, Controls, Sound,
 // About) and grouped rows (title, one line of help, the control). The controls are the ones already in the
 // settings markup, moved into rows, so their ids and handlers keep working. Things you change while playing
-// (size, paper, pages) live in the reader's View menu, not here. Notation and the usual guitar are defaults here; the
+// (size, paper, pages) live in the reader's View menu, not here. Notation and the tuning are defaults here; the
 // reader's View and Guitar panels override them for the song that is open.
 
 import { getDefaultGpNotationMode, setGpNotationMode, getDefaultGpDisplayScalePercentSetting, getDefaultGpDisplayScalePercent, getDefaultGpDensity } from '../gpProcessor/gpProcessor.js';
 import { getDefaultMinSectionBars, setDefaultMinSectionBars, getDefaultPageAdvance, setDefaultPageAdvance } from './viewPrefs.js';
+import { getDefaultTuning, setDefaultTuning, shownStringCounts, tuningsForMode } from './tuningUtils.js';
 import { getDefaultLandscapeLayoutSetting } from './viewModeUtils.js';
 import { getDefaultSheetMode, setSheetMode } from '../themeEngine.js';
 import { setDefaultShowScoreCursor } from './scoreCursor.js';
@@ -186,6 +187,20 @@ function makeDefault(label, options, current, onPick) {
 
 // ---- Defaults for every song: notation ----
 const makeNotationDefault = () => makeDefault('Notation', [['Tab only', 'tab'], ['Tab and standard', 'scoreTab']], getDefaultGpNotationMode, setGpNotationMode);
+
+function makeTuningDefault(mode) {
+    const select = el('select', 'form-select form-select-sm settings-tuning');
+    select.setAttribute('aria-label', mode === 'bass' ? 'Default bass tuning' : 'Default guitar tuning');
+    const add = (value, label) => select.add(new Option(label, value));
+    add('native', 'As written');
+    shownStringCounts(mode).forEach((n) => add(n, `As written, ${n} strings`));
+    tuningsForMode(mode).forEach((t) => add(t.shortName, t.name));
+    const refresh = () => { select.value = getDefaultTuning(mode); };
+    select.addEventListener('change', () => setDefaultTuning(select.value, mode));
+    refresh();
+    refreshers.push(refresh);
+    return select;
+}
 
 // ---- Size, spacing and pages ----
 function makeSizeDefault() {
@@ -691,10 +706,9 @@ export function initSettingsPage() {
             return group(title, ...rows);
         };
         const viewGroup = defaultRows('A new tab opens as', 0, ['', '', '']);
-        const stringGroup = defaultRows('Default strings', 1, [
-            'Always show 6 strings, or 7 or 8 for extended range guitars. "From file" keeps what the tab was saved with.',
-            'Always show 4 strings, or 5 or 6 for extended range basses.'
-        ]);
+        const tuningGroup = group('Default tuning',
+            row('Guitar', 'How a new tab is shown. Choose your tuning to fit every song to it.', makeTuningDefault('guitar')),
+            row('Bass', 'The same, for a bass.', makeTuningDefault('bass')));
         const notationRow = row('A new tab shows', 'Tab only, or tab with the standard staff above it. View changes it for one song.', makeNotationDefault());
         if (viewGroup) {
             viewGroup.querySelector('.srows').appendChild(notationRow);
@@ -702,12 +716,12 @@ export function initSettingsPage() {
         } else {
             panes.reading.appendChild(group('Notation', notationRow));
         }
-        if (stringGroup) panes.player.appendChild(stringGroup);
-        const soundGroup = defaultRows('Default sound', 2, [
+        panes.player.appendChild(tuningGroup);
+        const soundGroup = defaultRows('Default sound', 1, [
             'What plays when a song opens.'
         ]);
         if (soundGroup) panes.player.appendChild(soundGroup);
-        const practiceGroup = defaultRows('Default practice', 3, [
+        const practiceGroup = defaultRows('Default practice', 2, [
             '',
             ''
         ]);
@@ -717,8 +731,10 @@ export function initSettingsPage() {
         if (resetBtn) {
             resetBtn.className = 'btn btn-sm srow-ghost';
             resetBtn.textContent = 'Reset';
-            // main.js resets the radios (layouts, strings, sound, practice); the rest of Reading is reset here
+            // main.js resets the radios (layouts, sound, practice); the rest is reset here
             resetBtn.addEventListener('click', () => {
+                setDefaultTuning('native', 'guitar');
+                setDefaultTuning('native', 'bass');
                 setGpNotationMode('tab');
                 setDefaultShowScoreCursor(true);
                 setBarNumbers('line');
@@ -729,7 +745,7 @@ export function initSettingsPage() {
                 ['gpSheetScale', 'gpNoteDensity', 'landscapePageLayout', 'pageAdvancePages'].forEach((key) => localStorage.removeItem(key));
                 refreshReading();
             });
-            resetRow = row('Reset these defaults', 'Everything in Reading, and the default strings, sound and practice in Player.', resetBtn);
+            resetRow = row('Reset these defaults', 'Everything in Reading, and the default tuning, sound and practice in Player.', resetBtn);
         }
         defaultsBtn.remove();
         defaultsModal?.remove();

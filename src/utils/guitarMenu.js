@@ -1,12 +1,12 @@
 // guitarMenu.js
 // The reader's "Guitar" button and panel: what guitar is in your hands right now. The tab says what it was written
 // for; this panel can fit it to the guitar you are holding (strings, tuning, capo). Each choice is saved with the song
-// on this device, like View, and Reset goes back to your usual guitar (Settings, Defaults), which every song starts on.
+// on this device, like View, and Reset goes back to the default tuning (Settings, Player), which every song starts on.
 // The controls are the original ones from the Song panel (ids kept), moved here by this file.
 
-import { getScoreMaxStringsForMode, writtenTunings, formatTuningFromMidi, getInstrumentMode, getDefaultGpStringCount, getTabStringCountPreference, getDefaultInstrumentMode, getTabInstrumentModePreference, setTabInstrumentModePreference } from './tuningUtils.js';
+import { getScoreMaxStringsForMode, writtenTunings, formatTuningFromMidi, getInstrumentMode, getTabStringCountPreference, getDefaultInstrumentMode, getTabInstrumentModePreference, setTabInstrumentModePreference } from './tuningUtils.js';
 import { markChanged } from './changedDot.js';
-import { getTabAdaptPref, getUsualGuitar, getSongGuitar, findAdaptTuning, sameFit, usesCapo } from './tabAdapter.js';
+import { getGuitarChoice, isDefaultChoice, getSongGuitar, findAdaptTuning, usesCapo } from './tabAdapter.js';
 
 import { makeMenuFoot } from './menuFoot.js';
 import { showPanel, hidePanel, isShown, placePanel, outsideTapCloses } from './readerPanels.js';
@@ -34,49 +34,40 @@ function describeWrittenFor(score) {
     return `${count} strings${tuning ? `, ${tuning}` : ''}`;
 }
 
-/** The string count saved for this song, only when it differs from the Settings default (otherwise it is no change). */
-function savedStrings(file) {
-    const mode = getInstrumentMode();
-    const saved = getTabStringCountPreference(file, mode);
-    return saved && saved !== getDefaultGpStringCount(mode) ? saved : null;
-}
+/** Whether a choice in "Your tuning" is saved for this song. */
+const hasSavedTuning = (file) => getSongGuitar(file) !== undefined || Boolean(getTabStringCountPreference(file, getInstrumentMode()));
 
-/** Short state for the button: "Drop D, capo 2" or "7 strings". Empty when the song is on your usual guitar. */
+/** Short state for the button: "Drop D, capo 2" or "as written, 7 strings". Empty when the song follows Settings. */
 function describeFit(file) {
     const parts = [];
     const mode = getTabInstrumentModePreference(file);
     if (mode) parts.push(mode === 'bass' ? 'bass' : 'guitar');
-    const adapt = getTabAdaptPref(file);
-    if (getSongGuitar(file) !== undefined) {
+    const { pref: adapt, count } = getGuitarChoice(file);
+    if (hasSavedTuning(file)) {
         if (adapt) {
             const t = findAdaptTuning(adapt.tuningName);
             const shifted = adapt.method === 'sound' ? ', sound shifted' : '';
             const { capo, pedal } = currentScore()?._adaptSummary || {};
             parts.push(`${t?.shortName || adapt.tuningName}${usesCapo(adapt) && capo ? `, capo ${capo}` : ''}${shifted}${pedal ? `, pitch pedal down ${-pedal}` : ''}`);
         } else {
-            parts.push('as written');
+            parts.push(count === 'native' ? 'as written' : `as written, ${count} strings`);
         }
     }
-    const count = savedStrings(file);
-    if (count) parts.push(`${count === 'native' ? 'original' : count} strings`);
     return parts.join(', ');
 }
 
-/** Which of the panel's settings differ from Settings (the usual guitar). */
+/** Which of the panel's settings differ from Settings. */
 function changedSettings(file) {
-    const mode = getInstrumentMode();
-    const strings = savedStrings(file);
-    const fit = getTabAdaptPref(file);
+    const score = currentScore();
     return {
-        instrument: mode !== getDefaultInstrumentMode(),
-        strings: Boolean(strings) && String(strings) !== String(getDefaultGpStringCount(mode)),
-        tuning: !sameFit(fit, getUsualGuitar())
+        instrument: getInstrumentMode() !== getDefaultInstrumentMode(),
+        tuning: Boolean(score) && !isDefaultChoice(getGuitarChoice(file), score)
     };
 }
 
-/** True when the song has a fit saved (tuning, strings or instrument). */
+/** True when the song has a fit saved (tuning or instrument). */
 function hasSavedFit(file) {
-    return getSongGuitar(file) !== undefined || Boolean(savedStrings(file)) || Boolean(getTabInstrumentModePreference(file));
+    return hasSavedTuning(file) || Boolean(getTabInstrumentModePreference(file));
 }
 
 export function initGuitarMenu() {
@@ -84,9 +75,8 @@ export function initGuitarMenu() {
     const menu = $('guitarMenu');
     if (!btn || !menu) return;
 
-    const strings = $('scoreOptionsStringCountSection');
     const adapt = $('scoreOptionsAdaptSection');
-    if (!strings || !adapt) return;
+    if (!adapt) return;
 
     // ---- Contents ----
     const head = document.createElement('div');
@@ -96,9 +86,6 @@ export function initGuitarMenu() {
     written.className = 'guitar-menu-written';
     written.innerHTML = '<span class="guitar-menu-label">The tab is written for</span><b id="guitarWrittenFor"></b>';
 
-    const stringsLabel = strings.querySelector('label.form-label');
-    if (stringsLabel) stringsLabel.textContent = 'Strings shown';
-    strings.querySelector('#scoreCurrentStringsBadge')?.remove();
     const adaptLabel = adapt.querySelector('label.form-label');
     adapt.querySelector('label[for="adaptCapoSelect"]')?.replaceChildren('Capo fret');
 
@@ -127,7 +114,7 @@ export function initGuitarMenu() {
         });
     });
 
-    // Defaults: your usual guitar and the default strings, in Settings, Player. Reset forgets what was saved with this song.
+    // Defaults: the default tuning, in Settings, Player. Reset forgets what was saved with this song.
     const foot = makeMenuFoot({ section: 'player', onDefaults: () => close(), onReset: () => resetSong() });
 
     // The guitar rig's place, filled by rig/rig.js where there is one. A tab with nothing else to set still has it
@@ -136,7 +123,7 @@ export function initGuitarMenu() {
     rig.className = 'guitar-menu-rig';
     rig.hidden = true;
 
-    menu.replaceChildren(head, rig, written, modeSection, strings, adapt, foot.el);
+    menu.replaceChildren(head, rig, written, modeSection, adapt, foot.el);
 
     // ---- Open, close, placement ----
     const isOpen = () => isShown(menu);
@@ -163,7 +150,7 @@ export function initGuitarMenu() {
     function refresh() {
         const file = window.gpState?.currentFile;
         const score = currentScore();
-        const fits = Boolean(score) && (strings.style.display !== 'none' || adapt.style.display !== 'none');
+        const fits = Boolean(score) && adapt.style.display !== 'none';
         const available = fits || !rig.hidden;
         btn.disabled = !available;
         if (!available) { close(); }
@@ -180,7 +167,6 @@ export function initGuitarMenu() {
         const saved = file ? hasSavedFit(file) : false;
         const changed = file ? changedSettings(file) : {};
         markChanged(modeSection.querySelector('label.form-label'), changed.instrument);
-        markChanged(stringsLabel, changed.strings);
         markChanged(adaptLabel, changed.tuning);
         btn.classList.toggle('is-adapted', Object.values(changed).some(Boolean));
         btn.title = !state ? 'Guitar: strings, tuning and capo for the guitar in your hands' : `Guitar: ${state}. Saved for this song.`;
@@ -188,11 +174,10 @@ export function initGuitarMenu() {
     }
     document.addEventListener('guitar:overrides-changed', refresh);
     document.addEventListener('guitar:rig-changed', refresh);
-    new MutationObserver(refresh).observe(strings, { attributes: true, attributeFilter: ['style'] });
     new MutationObserver(refresh).observe(adapt, { attributes: true, attributeFilter: ['style'] });
     refresh();
 
-    // Forgets what was saved with this song: it goes back to your usual guitar.
+    // Forgets what was saved with this song: it follows Settings again.
     async function resetSong() {
         const file = window.gpState?.currentFile;
         if (!file) return;

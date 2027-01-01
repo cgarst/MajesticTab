@@ -790,6 +790,9 @@ export function midiToNoteName(midiNumber) {
     return `${note}${octave}`;
 }
 
+/** The notes of a tuning, lowest string first: "A D G C F A D". */
+export const tuningNotes = (midi) => midi.map((m) => NOTE_NAMES[m % 12]).reverse().join(' ');
+
 export function formatTuningFromMidi(midiArray) {
     if (!Array.isArray(midiArray) || midiArray.length === 0) return null;
 
@@ -813,7 +816,7 @@ export function formatTuningFromMidi(midiArray) {
     }
 
     // Format notes from lowest string to highest string
-    const notes = normalized.map(m => NOTE_NAMES[m % 12]).reverse().join(' ');
+    const notes = tuningNotes(normalized);
     if (normalized.length === 7) return `7-String (${notes})`;
     if (normalized.length === 8) return `8-String (${notes})`;
     if (normalized.length > 8) return `${normalized.length}-String (${notes})`;
@@ -1171,51 +1174,45 @@ export function setTabStringCountPreference(file, value, instrumentMode = getIns
     return safe;
 }
 
+const defaultTuningKey = (instrumentMode) => (instrumentMode === 'bass' ? 'gpDefaultStringsBass' : 'gpDefaultStringsGuitar');
+
+/** The string counts a tab can be shown with by adding low strings. */
+export const shownStringCounts = (instrumentMode = getInstrumentMode()) => (instrumentMode === 'bass' ? ['5', '6'] : ['7', '8']);
+
+/** The tunings to offer for a guitar, or for a bass. */
+export function tuningsForMode(instrumentMode = getInstrumentMode()) {
+    return KNOWN_TUNINGS.filter((t) => /\bbass\b/i.test(t.name) === (instrumentMode === 'bass'));
+}
+
+const cleanDefaultTuning = (value, instrumentMode) => (shownStringCounts(instrumentMode).includes(value)
+    || tuningsForMode(instrumentMode).some((t) => t.shortName === value) ? value : 'native');
+
 /**
- * Gets the default tab string count when opening a tab (from Settings menu).
- * Returns 'native' (default), '7', '8' for guitar, or 'native', '5', '6' for bass.
+ * Settings, Default tuning: 'native' (as written), a string count (as written, with low strings added up to it) or the
+ * short name of the tuning every song is fitted to. The key is from when it held only counts.
  */
-export function getDefaultGpStringCount(instrumentMode = getInstrumentMode()) {
-    const key = instrumentMode === 'bass' ? 'gpDefaultStringsBass' : 'gpDefaultStringsGuitar';
+export function getDefaultTuning(instrumentMode = getInstrumentMode()) {
     try {
-        if (typeof localStorage === 'undefined') return 'native';
-        const val = localStorage.getItem(key);
-        return val || 'native';
+        const saved = localStorage.getItem(defaultTuningKey(instrumentMode));
+        // An early version kept a tuning on its own, for guitar and bass alike
+        return cleanDefaultTuning(saved ?? JSON.parse(localStorage.getItem('majestictab_usual_guitar') || 'null')?.tuningName, instrumentMode);
     } catch {
         return 'native';
     }
 }
 
-/**
- * Sets the default tab string count when opening a tab (from Settings menu).
- */
-export function setDefaultGpStringCount(value, instrumentMode = getInstrumentMode()) {
-    const key = instrumentMode === 'bass' ? 'gpDefaultStringsBass' : 'gpDefaultStringsGuitar';
-    const safe = (value === '7' || value === '8' || value === '5' || value === '6') ? value : 'native';
+export function setDefaultTuning(value, instrumentMode = getInstrumentMode()) {
     try {
-        if (typeof localStorage !== 'undefined') {
-            localStorage.setItem(key, safe);
-        }
+        localStorage.setItem(defaultTuningKey(instrumentMode), cleanDefaultTuning(value, instrumentMode));
     } catch (e) {
-        console.warn('Could not save default string count setting:', e);
+        console.warn('Could not save the default tuning:', e);
     }
-    return safe;
 }
 
-/**
- * Backward compatibility alias for settings menu default string count
- */
-export const getGpStringCountPreference = getDefaultGpStringCount;
-
-/** The string count a tab shows: the count saved for this song in the Guitar panel, else the default from Settings, Defaults. */
-export function getEffectiveGpStringCount(file, instrumentMode = getInstrumentMode()) {
-    return getBaselineGpStringCount(file, instrumentMode);
-}
-
-/** The count saved for this song, else the Settings default. */
-export function getBaselineGpStringCount(file, instrumentMode = getInstrumentMode()) {
-    const saved = getTabStringCountPreference(file, instrumentMode);
-    return saved !== null && saved !== undefined ? saved : getDefaultGpStringCount(instrumentMode);
+/** The string count new tabs are shown with, or 'native' where the default adds none. */
+export function getDefaultGpStringCount(instrumentMode = getInstrumentMode()) {
+    const value = getDefaultTuning(instrumentMode);
+    return shownStringCounts(instrumentMode).includes(value) ? value : 'native';
 }
 
 /** Forgets the count saved for this song, so it opens on the Settings default again. */

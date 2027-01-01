@@ -47,7 +47,7 @@ import { openLibraryModal, closeLibraryModal, isLibraryOpen } from './libraryMod
 import { pathLibrary } from './folderLibraryPath.js';
 import { recordPathOpen } from './folderLibraryRecents.js';
 import { addRecentOpened, updateRecentPosition } from './libraryStore.js';
-import { inferTuningFromTextOrName, detectFileMetadata, getInstrumentMode, setInstrumentMode, getDefaultGpStringCount, setDefaultGpStringCount } from './utils/tuningUtils.js';
+import { inferTuningFromTextOrName, detectFileMetadata, getInstrumentMode, setInstrumentMode } from './utils/tuningUtils.js';
 import { initBackupRestore } from './backupRestore.js';
 import { showToast } from './utils/toast.js';
 import { initGamepadManager } from './utils/gamepadManager.js';
@@ -714,8 +714,6 @@ function setupSettings() {
             gpDefaultViewRadio: getDefaultView('gp'),
             pdfDefaultViewRadio: getDefaultView('pdf'),
             txtDefaultViewRadio: getDefaultView('txt'),
-            gpDefaultStringsGuitarRadio: 'native',
-            gpDefaultStringsBassRadio: 'native',
             defaultPartRadio: 'original',
             defaultMetronomeRadio: 'off',
             defaultCountInRadio: 'off'
@@ -821,33 +819,6 @@ function setupSettings() {
         radio.addEventListener('change', () => {
             if (radio.checked) {
                 applyGpNotationMode(radio.value);
-            }
-        });
-    });
-
-    // Guitar Pro Tab String Count Defaults (Settings menu)
-    const savedGuitarStrings = getDefaultGpStringCount('guitar');
-    const guitarStringRadios = document.querySelectorAll('input[name="gpDefaultStringsGuitarRadio"]');
-    guitarStringRadios.forEach(radio => {
-        if (radio.value === savedGuitarStrings) {
-            radio.checked = true;
-        }
-        radio.addEventListener('change', () => {
-            if (radio.checked) {
-                setDefaultGpStringCount(radio.value, 'guitar');
-            }
-        });
-    });
-
-    const savedBassStrings = getDefaultGpStringCount('bass');
-    const bassStringRadios = document.querySelectorAll('input[name="gpDefaultStringsBassRadio"]');
-    bassStringRadios.forEach(radio => {
-        if (radio.value === savedBassStrings) {
-            radio.checked = true;
-        }
-        radio.addEventListener('change', () => {
-            if (radio.checked) {
-                setDefaultGpStringCount(radio.value, 'bass');
             }
         });
     });

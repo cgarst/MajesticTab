@@ -1,5 +1,5 @@
 import { showToast } from '../utils/toast.js';
-import { applyScoreAdaptation, getTabAdaptPref } from '../utils/tabAdapter.js';
+import { applyScoreAdaptation, getGuitarChoice, resolveChoice } from '../utils/tabAdapter.js';
 import { beginSong } from '../utils/sessionOverrides.js';
 import { getSongPref } from '../utils/viewPrefs.js';
 import { applyTabTrackColors, tintTrackCurves } from '../utils/trackColors.js';
@@ -20,8 +20,6 @@ import {
     GUITAR_PROGRAM_WHITELIST,
     BASS_PROGRAM_WHITELIST,
     applyScoreStringCount,
-    getGpStringCountPreference,
-    getEffectiveGpStringCount,
     getTabStorageId
 } from '../utils/tuningUtils.js';
 
@@ -32,8 +30,6 @@ export {
     GUITAR_PROGRAM_WHITELIST,
     BASS_PROGRAM_WHITELIST,
     applyScoreStringCount,
-    getGpStringCountPreference,
-    getEffectiveGpStringCount,
     getTabStorageId
 };
 
@@ -331,16 +327,9 @@ function loadGuitarProScore(file, container, { debug = false, originalFile = nul
                 applyGpSoundHints(newScore, soundHints);
                 applyProgramMapping(newScore, api.soundFontPresets);
 
-                const adaptPref = getTabAdaptPref(targetFile || file);
-                if (adaptPref) {
-                    const summary = applyScoreAdaptation(newScore, adaptPref);
-                    newScore._adaptSummary = summary;
-                }
-
-                const stringCountPref = getEffectiveGpStringCount(targetFile || file);
-                if (stringCountPref && stringCountPref !== 'native') {
-                    applyScoreStringCount(newScore, stringCountPref);
-                }
+                const { pref, count } = resolveChoice(newScore, getGuitarChoice(targetFile || file));
+                if (pref) newScore._adaptSummary = applyScoreAdaptation(newScore, pref);
+                if (count !== 'native') applyScoreStringCount(newScore, count);
 
                 applyTabTrackColors(newScore, activeTrackIndices);
                 applyBarNumbers(api, newScore);

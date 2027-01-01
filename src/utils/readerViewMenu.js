@@ -825,7 +825,7 @@ function arrangeSongPanel() {
     const parking = document.createElement('div');
     parking.id = 'songPanelParking';
     parking.hidden = true;
-    ['scoreOptionsNotationStyleSection', 'scoreOptionsStringCountSection', 'scoreOptionsAdaptSection', 'synthTrackVisibilitySection'].forEach((id) => { const n = $(id); if (n) parking.appendChild(n); });
+    ['scoreOptionsNotationStyleSection', 'scoreOptionsAdaptSection', 'synthTrackVisibilitySection'].forEach((id) => { const n = $(id); if (n) parking.appendChild(n); });
     document.body.appendChild(parking);
     body.replaceChildren(...[save, altGroup, pdf].filter(Boolean));
 }
