@@ -3,6 +3,7 @@
 // for all of them, so they cannot drift apart, and a chunk boundary is only the next sample. The position is in samples
 // of the files; where the context's rate differs, or at a practice rate, it moves by a fraction and the samples between
 // are interpolated (the pitch is put back afterwards by the stretcher, as for decodedMixSource.js).
+// Parts marked `dry` (drums, which Transpose does not shift) go to a second output.
 // A chunk that has not arrived stops the position until it does.
 //
 // Loaded as an audio worklet module from its own text, so it imports nothing. ChunkMixer is tested in Node.
@@ -17,6 +18,7 @@ class ChunkMixer {
         this.chunks = new Map(); // index -> [[left, right] per part]
         this.gains = [];
         this.targets = [];
+        this.dry = [];
         this.chunkLength = 1;
         this.total = 0;
         this.step = 1;
@@ -35,6 +37,7 @@ class ChunkMixer {
             this.total = m.total;
             this.gains = m.gains.slice();
             this.targets = m.gains.slice();
+            this.dry = m.dry || [];
         } else if (m.type === 'chunk') {
             this.chunks.set(m.index, m.parts);
         } else if (m.type === 'drop') {
@@ -71,8 +74,8 @@ class ChunkMixer {
         return chunk[part][channel][i % this.chunkLength] || 0;
     }
 
-    /** Fills `left` and `right` (zeroed by the caller) for the block that starts at context time `time`. */
-    render(left, right, time) {
+    /** Fills `left` and `right`, and the dry pair (all zeroed by the caller), for the block that starts at context time `time`. */
+    render(left, right, time, dryLeft = left, dryRight = right) {
         if (!this.playing) return;
         const rate = this.contextRate;
         const smooth = 1 - Math.exp(-1 / (GAIN_TIME_S * rate));
@@ -105,6 +108,7 @@ class ChunkMixer {
             for (let p = 0; p < this.gains.length; p++) {
                 const gain = this.gains[p] += (this.targets[p] - this.gains[p]) * smooth;
                 if (gain < 1e-5) continue;
+                const dry = this.dry[p];
                 for (let c = 0; c < 2; c++) {
                     let v = chunk[p][c][k] || 0;
                     if (t > 1e-9) { // cubic (Catmull-Rom)
@@ -113,7 +117,7 @@ class ChunkMixer {
                         const d = this.sample(p, c, i + 2, b);
                         v += 0.5 * t * (b - a + t * (2 * a - 5 * v + 4 * b - d + t * (3 * (v - b) + d - a)));
                     }
-                    (c ? right : left)[n] += v * gain;
+                    (c ? (dry ? dryRight : right) : (dry ? dryLeft : left))[n] += v * gain;
                 }
             }
             this.pos += this.step;
@@ -135,8 +139,8 @@ if (typeof registerProcessor === 'function') {
         }
 
         process(inputs, outputs) {
-            const [left, right] = outputs[0];
-            this.mixer.render(left, right || left, currentTime);
+            const [[left, right], [dryLeft, dryRight]] = outputs;
+            this.mixer.render(left, right, currentTime, dryLeft, dryRight);
             return !this.closed;
         }
     });

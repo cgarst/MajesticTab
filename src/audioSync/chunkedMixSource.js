@@ -9,7 +9,8 @@
 // Memory: about 2 MB a stem for each of the few chunks held. The files stay where they are: a part is `{ size, read }`
 // (audioFileStore.getAudioSource). A part with `data` holds its whole file.
 
-import { getContext, loadSoundTouch, stretchDelayMs, MIN_RATE, MAX_RATE, START_LEAD_S, TIME_EVENT_MS, MAX_EXTRAPOLATE_MS } from './decodedAudioSource.js';
+import { getContext, loadSoundTouch, MIN_RATE, MAX_RATE, START_LEAD_S, TIME_EVENT_MS, MAX_EXTRAPOLATE_MS } from './decodedAudioSource.js';
+import { connectPitchPath, clampTranspose } from './pitchPath.js';
 import { MAX_LEVEL } from './decodedMixSource.js';
 import { readAacTrack, readAacTrackFrom, sliceM4a, sliceM4aFrom } from './mp4Frames.js';
 import { getMasterVolume, onMasterVolume } from '../utils/masterVolume.js';
@@ -32,7 +33,7 @@ function loadMixerNode(ctx) {
         loading.catch(() => modules.delete(ctx));
         modules.set(ctx, loading);
     }
-    return modules.get(ctx).then(() => () => new AudioWorkletNode(ctx, 'mt-chunk-mixer', { numberOfInputs: 0, outputChannelCount: [2] }));
+    return modules.get(ctx).then(() => () => new AudioWorkletNode(ctx, 'mt-chunk-mixer', { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [2, 2] }));
 }
 
 // One context per sample rate: it decodes at the files' own rate, so nothing is resampled chunk by chunk
@@ -50,6 +51,7 @@ function defaultDecode(bytes, rate) {
  * @param {object} spec `{ id, base, stems, mutableBase?, context?, loadStretcher?, loadMixer?, decode? }`
  *   base:  `{ id, name, type, size, read(start, end), durationMs }` or `{ …, data: ArrayBuffer }`, whose length is the length of the whole
  *   stems: `[{ id, name, type, data, durationMs, level? }]`, off until `setPartEnabled`
+ *   A part with `unpitched: true` (drums) is left out of setTranspose's shift.
  *   mutableBase: true for a set of stems with no full mix, where the base part can be switched off too
  *   context, loadStretcher, loadMixer, decode: injected for tests
  * @returns the MediaSource, with `ready()`, `destroy()`, `parts()`, `setPartEnabled(id, on)` and `setPartLevel(id, level)`
@@ -81,6 +83,7 @@ export function createChunkedMixSource({ id, base, stems = [], mutableBase = fal
     let running = false;    // the worklet is producing sound from the anchor
     let stalled = false;
     let rate = 1;
+    let semitones = 0;      // Transpose
     let offsetSec = 0;
     let anchorCtxTime = 0;
     let anchorDelaySec = 0;
@@ -190,17 +193,12 @@ export function createChunkedMixSource({ id, base, stems = [], mutableBase = fal
         clearTimeout(endTimer);
         node.disconnect();
         disconnectStretch();
-        if (rate !== 1 && SoundTouchNode) {
-            stretch = new SoundTouchNode({ context: ctx });
-            stretch.playbackRate.value = rate;
-            stretch.pitch.value = 1;
-            node.connect(stretch);
-            stretch.connect(master);
-            anchorDelaySec = stretchDelayMs(rate) / 1000;
-        } else {
-            node.connect(master);
-            anchorDelaySec = 0;
-        }
+        // The mixer's second output carries the unpitched parts
+        stretch = connectPitchPath({
+            ctx, SoundTouchNode, rate, semitones, out: master,
+            wet: (n) => node.connect(n, 0), dry: parts.some((p) => p.file.unpitched) ? (n) => node.connect(n, 1) : null,
+        });
+        anchorDelaySec = stretch.delaySec;
         running = false;
         lastCtxTime = -1;
         headSec = offsetSec;
@@ -296,6 +294,14 @@ export function createChunkedMixSource({ id, base, stems = [], mutableBase = fal
             if (playing) startNodes();
             emit('rate', { rate });
         },
+        /** Shifts the pitch by whole semitones, for a tab that is transposed. */
+        setTranspose(n) {
+            const next = clampTranspose(n);
+            if (next === semitones) return;
+            offsetSec = contentSec();
+            semitones = next;
+            if (playing) startNodes();
+        },
         getRate: () => rate,
         isPlaying: () => playing,
         isBuffering: () => stalled,
@@ -337,7 +343,7 @@ export function createChunkedMixSource({ id, base, stems = [], mutableBase = fal
             if (destroyed) return this.durationMs;
             node = createNode();
             node.port.onmessage = ({ data }) => onWorklet(data);
-            node.port.postMessage({ type: 'setup', chunkLength, total, gains: parts.map(gainOf) });
+            node.port.postMessage({ type: 'setup', chunkLength, total, gains: parts.map(gainOf), dry: parts.map((p) => Boolean(p.file.unpitched)) });
             await load(Math.floor(offsetSec * fileRate / chunkLength));
             pump();
             return this.durationMs;

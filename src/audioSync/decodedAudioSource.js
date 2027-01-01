@@ -8,13 +8,15 @@
 //
 // Slow-down practice keeps its pitch with SoundTouch (an AudioWorklet): the source plays at the practice rate, which
 // lowers the pitch, and the node puts the pitch back. At 100% there is no stretcher in the path. The stretcher holds
-// its output back by a fixed amount, which the clock subtracts (see STRETCH_DELAY_MS).
+// its output back by a fixed amount, which the clock subtracts (see STRETCH_DELAY_MS). Transpose uses it too
+// (pitchPath.js).
 //
 // Third-party: @soundtouchjs/audio-worklet (SoundTouchJS, MPL-2.0), loaded unmodified. The build copies it into
 // vendor/ and replaces these addresses (build/tauri/prepare-tauri-frontend.mjs).
 
 import { decodeAudio, DecodeTimeoutError, holdBuffer, releaseBuffer } from './audioDecode.js';
 import { getMasterVolume, onMasterVolume } from '../utils/masterVolume.js';
+import { connectPitchPath, clampTranspose } from './pitchPath.js';
 
 const SOUNDTOUCH_NODE_URL = 'https://cdn.jsdelivr.net/npm/@soundtouchjs/audio-worklet@2.1.1/.dist/SoundTouchNode.js';
 const SOUNDTOUCH_PROCESSOR_URL = 'https://cdn.jsdelivr.net/npm/@soundtouchjs/audio-worklet@2.1.1/.dist/soundtouch-processor.js';
@@ -101,6 +103,7 @@ export function createDecodedAudioSource(file) {
     let SoundTouchNode = null;
     let playing = false;
     let rate = 1;
+    let semitones = 0;      // Transpose
     let offsetSec = 0;      // content position at the anchor
     let anchorCtxTime = 0;  // context time the anchor was played from
     let anchorDelaySec = 0; // stretcher delay for the node playing now
@@ -138,17 +141,8 @@ export function createDecodedAudioSource(file) {
         const src = ctx.createBufferSource();
         src.buffer = buffer;
         src.playbackRate.value = rate;
-        if (rate !== 1 && SoundTouchNode) {
-            stretch = new SoundTouchNode({ context: ctx });
-            stretch.playbackRate.value = rate;
-            stretch.pitch.value = 1;
-            src.connect(stretch);
-            stretch.connect(gain);
-            anchorDelaySec = stretchDelayMs(rate) / 1000;
-        } else {
-            src.connect(gain);
-            anchorDelaySec = 0;
-        }
+        stretch = connectPitchPath({ ctx, SoundTouchNode, rate, semitones, wet: (n) => src.connect(n), out: gain });
+        anchorDelaySec = stretch.delaySec;
         const when = ctx.currentTime + START_LEAD_S;
         anchorCtxTime = when;
         lastCtxTime = -1;
@@ -224,6 +218,14 @@ export function createDecodedAudioSource(file) {
             rate = next;
             if (playing) startNodes();
             emit('rate', { rate });
+        },
+        /** Shifts the pitch by whole semitones, for a tab that is transposed. */
+        setTranspose(n) {
+            const next = clampTranspose(n);
+            if (next === semitones) return;
+            offsetSec = contentSec();
+            semitones = next;
+            if (playing) startNodes();
         },
         getRate: () => rate,
         isPlaying: () => playing,

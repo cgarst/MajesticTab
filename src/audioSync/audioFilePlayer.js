@@ -48,6 +48,7 @@ const state = {
     source: null,       // the MediaSource of the loaded file
     stemFallback: false, // true when a stem set fell back to playing the lead file alone
     rate: 1,
+    transpose: 0,       // semitones the open tab is transposed by
     relinkTarget: null, // media descriptor being relinked, or null when choosing a new file
     // A song is known by its file name until its score has been read, then by artist and title. Files added in
     // between are linked to the first and moved to the second.
@@ -248,13 +249,14 @@ function stemsOfFile(id) {
 
 /** The mixing source of a stem set, with the parts the current sound mutes switched off; null to fall back to the lead file alone. */
 async function openStemSet(rec, stems, reading) {
+    const unpitched = (audioId) => /drum|perc/i.test(stems.find((m) => m.audioId === audioId)?.instrument || '');
     const nameOf = (audioId) => stems.find((m) => m.audioId === audioId)?.label || 'Stem';
     const others = (await Promise.all(stems.filter((m) => m.audioId !== rec.id).map(async (m) => {
         const r = await reading.get(m.audioId);
-        return r && { id: m.audioId, name: nameOf(m.audioId), type: r.type, size: r.size, read: r.read, durationMs: r.durationMs };
+        return r && { id: m.audioId, name: nameOf(m.audioId), unpitched: unpitched(m.audioId), type: r.type, size: r.size, read: r.read, durationMs: r.durationMs };
     }))).filter(Boolean);
     if (!others.length) return null;
-    const spec = { lead: { id: rec.id, name: nameOf(rec.id), type: rec.type, size: rec.size, read: rec.read, durationMs: rec.durationMs }, others };
+    const spec = { lead: { id: rec.id, name: nameOf(rec.id), unpitched: unpitched(rec.id), type: rec.type, size: rec.size, read: rec.read, durationMs: rec.durationMs }, others };
     // Only the chunked source reads in parts: the others take each file whole, which is read when one of them is tried
     const whole = async (part) => ({ ...part, read: undefined, data: (await getAudioFile(part.id))?.data });
     let loaded = null;
@@ -336,6 +338,7 @@ function ensureSource() {
             state.stemFallback = Boolean(stems && !source.parts);
             state.meta = meta;
             source.setRate(state.rate);
+            source.setTranspose?.(state.transpose);
             source.on((e) => {
                 if (e.type === 'state') {
                     updateGlobalAudioControls();
@@ -939,6 +942,12 @@ export function setAudioFileRate(rate) {
     if (!Number.isFinite(rate)) return;
     state.rate = rate;
     state.source?.setRate(rate);
+}
+
+/** Shifts the recording with a transposed tab. */
+export function setAudioFileTranspose(semitones) {
+    state.transpose = semitones;
+    state.source?.setTranspose?.(semitones);
 }
 
 /** Redraws the files in the list (the list shows them whichever sound is selected). */

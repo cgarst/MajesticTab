@@ -13,7 +13,7 @@ import { applySyncedDefaults, renderSyncedVideos, setYouTubeTrackMode } from '..
 import { getSongKey, playerState } from '../songState.js';
 import {
     isAudioFileAvailable, isAudioFilePlaying, playPauseAudioFile, pauseAudioFile,
-    rewindAudioFile10Seconds, setAudioFileRate, setAudioFileSlot, carryStemSetToSlot, renderAudioFile, renderAudioFileList, getLocalRecording, openAudioSource, prepareAudioFile
+    rewindAudioFile10Seconds, setAudioFileRate, setAudioFileTranspose, AUDIO_FILE_SHOWN_EVENT, setAudioFileSlot, carryStemSetToSlot, renderAudioFile, renderAudioFileList, getLocalRecording, openAudioSource, prepareAudioFile
 } from './audioFilePlayer.js';
 import { watchSourceForLockScreen } from './lockScreenSource.js';
 import { preferredSlot, rememberLastSlot, setEmbeddedAudioCheck } from './libraryAudio.js';
@@ -145,6 +145,7 @@ function ensureEmbeddedSource() {
         embedded.source = source;
         watchSourceForLockScreen(source);
         source.setRate(state.rate);
+        source.setTranspose?.(scoreTranspose());
         source.on((e) => {
             if (e.type === 'state') {
                 updateGlobalAudioControls();
@@ -153,6 +154,7 @@ function ensureEmbeddedSource() {
         });
         syncEmbeddedFollower('idle');
         updateGlobalAudioControls();
+        showTransposeNote();
         return true;
     })().finally(() => { embedded.loading = null; });
     return embedded.loading;
@@ -292,6 +294,23 @@ export function setRealAudioRate(rate) {
     document.querySelectorAll('#realAudioRates [data-rate]').forEach((b) => {
         b.classList.toggle('active', Math.abs(Number(b.dataset.rate) - rate) < 0.01);
     });
+}
+
+/** Semitones the open tab is transposed by (Guitar panel, "Transpose"), 0 when it is not. */
+const scoreTranspose = () => window.gpState?.canvases?.[0]?.api?.score?._adaptSummary?.transpose || 0;
+
+/** The Guitar panel says so when the recording cannot follow: one played by an audio element keeps its pitch. */
+function showTransposeNote() {
+    const note = $('adaptRecordingNote');
+    const source = getSeekableRealSource();
+    if (note) note.hidden = !(scoreTranspose() && source && !source.setTranspose);
+}
+
+function followTranspose() {
+    const semitones = scoreTranspose();
+    setAudioFileTranspose(semitones);
+    embedded.source?.setTranspose?.(semitones);
+    showTransposeNote();
 }
 
 /**
@@ -801,6 +820,11 @@ export function initRealAudioController() {
         renderSyncedVideos();
         updateRecordingSlots();
     });
+
+    // The recording follows a tab that is transposed, as the synth does
+    document.addEventListener('guitar:overrides-changed', followTranspose);
+    window.addEventListener('majestictab:file-loaded', followTranspose);
+    window.addEventListener(AUDIO_FILE_SHOWN_EVENT, showTransposeNote);
 
     updateRealAudioDockIcon();
     updateRecordingSlots();

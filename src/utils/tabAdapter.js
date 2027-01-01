@@ -724,5 +724,5 @@ export function applyScoreAdaptation(score, pref, instrumentMode = getInstrument
         adapted = true;
     }
     if (adapted && pref.method === 'transpose') transposeRemainingStaves(score, adaptedStaves, semitones);
-    return adapted ? { ...total, ...sound } : null;
+    return adapted ? { ...total, ...sound, ...(pref.method === 'transpose' && { transpose: semitones }) } : null;
 }

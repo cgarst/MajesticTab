@@ -13,8 +13,9 @@
 
 import { decodeAudio, DecodeTimeoutError, holdBuffer, releaseBuffer } from './audioDecode.js';
 import { getMasterVolume, onMasterVolume } from '../utils/masterVolume.js';
+import { connectPitchPath, clampTranspose } from './pitchPath.js';
 import {
-    getContext, loadSoundTouch, stretchDelayMs, MAX_DECODED_SECONDS,
+    getContext, loadSoundTouch, MAX_DECODED_SECONDS,
     MIN_RATE, MAX_RATE, START_LEAD_S, TIME_EVENT_MS, MAX_EXTRAPOLATE_MS
 } from './decodedAudioSource.js';
 
@@ -25,6 +26,7 @@ const GAIN_RAMP_S = 0.015; // long enough that switching a part does not click
  * @param {object} spec `{ id, base, stems, context?, loadStretcher? }`
  *   base:  `{ id, name, type, data: ArrayBuffer, durationMs }`, always on, decoded by `ready()`
  *   stems: `[{ id, name, type, data, durationMs, level? }]`, off until `setPartEnabled`
+ *   A part with `unpitched: true` (drums) is left out of setTranspose's shift.
  *   mutableBase: true for a set of stems with no full mix, where every part can be switched off. The base part then
  *     only keeps the clock and the length; switching it off silences it (its gain goes to 0) and it stays decoded.
  *   context, loadStretcher: injected for tests (default: the shared AudioContext and SoundTouch)
@@ -33,9 +35,9 @@ const GAIN_RAMP_S = 0.015; // long enough that switching a part does not click
 export function createDecodedMixSource({ id, base, stems = [], mutableBase = false, context, loadStretcher } = {}) {
     const ctx = context || getContext();
     const bus = ctx.createGain();
+    const dryBus = [base, ...stems].some((f) => f.unpitched) ? ctx.createGain() : null;
     const master = ctx.createGain();
     master.gain.value = getMasterVolume();
-    bus.connect(master);
     master.connect(ctx.destination);
     const offVolume = onMasterVolume((v) => { master.gain.value = v; });
 
@@ -60,6 +62,7 @@ export function createDecodedMixSource({ id, base, stems = [], mutableBase = fal
     let SoundTouchNode = null;
     let playing = false;
     let rate = 1;
+    let semitones = 0;      // Transpose
     let offsetSec = 0;
     let anchorCtxTime = 0;
     let anchorDelaySec = 0;
@@ -100,7 +103,7 @@ export function createDecodedMixSource({ id, base, stems = [], mutableBase = fal
 
     function startPart(p, when, from) {
         if (!p.buffer || from >= p.buffer.duration) return;
-        if (!p.gain) { p.gain = ctx.createGain(); p.gain.connect(bus); }
+        if (!p.gain) { p.gain = ctx.createGain(); p.gain.connect(p.file.unpitched ? dryBus : bus); }
         p.gain.gain.cancelScheduledValues?.(0);
         p.gain.gain.value = gainOf(p);
         const src = ctx.createBufferSource();
@@ -121,17 +124,12 @@ export function createDecodedMixSource({ id, base, stems = [], mutableBase = fal
     function startNodes() {
         stopNodes();
         bus.disconnect();
-        if (rate !== 1 && SoundTouchNode) {
-            stretch = new SoundTouchNode({ context: ctx });
-            stretch.playbackRate.value = rate;
-            stretch.pitch.value = 1;
-            bus.connect(stretch);
-            stretch.connect(master);
-            anchorDelaySec = stretchDelayMs(rate) / 1000;
-        } else {
-            bus.connect(master);
-            anchorDelaySec = 0;
-        }
+        dryBus?.disconnect();
+        stretch = connectPitchPath({
+            ctx, SoundTouchNode, rate, semitones, out: master,
+            wet: (n) => bus.connect(n), dry: dryBus && ((n) => dryBus.connect(n)),
+        });
+        anchorDelaySec = stretch.delaySec;
         const when = ctx.currentTime + START_LEAD_S;
         anchorCtxTime = when;
         lastCtxTime = -1;
@@ -219,6 +217,14 @@ export function createDecodedMixSource({ id, base, stems = [], mutableBase = fal
             if (playing) startNodes();
             emit('rate', { rate });
         },
+        /** Shifts the pitch by whole semitones, for a tab that is transposed. */
+        setTranspose(n) {
+            const next = clampTranspose(n);
+            if (next === semitones) return;
+            offsetSec = contentSec();
+            semitones = next;
+            if (playing) startNodes();
+        },
         getRate: () => rate,
         isPlaying: () => playing,
         isBuffering: () => false, // a part being decoded joins late; the others and the clock go on
@@ -285,6 +291,7 @@ export function createDecodedMixSource({ id, base, stems = [], mutableBase = fal
             clearInterval(timeTimer);
             parts.forEach((p) => { if (p.gain) p.gain.disconnect(); dropBuffer(p); });
             bus.disconnect();
+            dryBus?.disconnect();
             master.disconnect();
             listeners.clear();
             offVolume();
