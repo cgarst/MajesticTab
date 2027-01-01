@@ -460,7 +460,7 @@ function adaptStaff(track, staff, pref, tuning, bars = staff.bars, semitones = 0
 }
 
 /**
- * "Shift my sound": how far the guitar rig shifts the player's sound for this tab. Tunings are open strings, highest
+ * "Shift my NAM": how far the guitar rig shifts the player's sound for this tab. Tunings are open strings, highest
  * first, matched from the top. Strings that differ from the common shift are the player's to retune. When the tab goes
  * lower than the guitar can then reach (it has strings the guitar lacks), the whole guitar is shifted down to the tab's
  * lowest string instead, and the tab needs refingering for it. There is no step in between: a sound is at the guitar's

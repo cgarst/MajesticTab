@@ -676,7 +676,7 @@ function songParts() {
     return { guitars: current.guitars, ranges: ranges(toneMapNow(current), fixed), fixed: Object.keys(fixed).length > 0 };
 }
 
-/** Guitar's "Shift my sound": the shift worked out for the tab on screen (utils/tabAdapter.js, soundFit). */
+/** Guitar's "Shift my NAM": the shift worked out for the tab on screen (utils/tabAdapter.js, soundFit). */
 function followTuning() {
     // By section, followTab sets it from where playback is
     if (!shiftedSections()) setShift(soundChosen() ? adaptSummary()?.soundShift || 0 : 0);
